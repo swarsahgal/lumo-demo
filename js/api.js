@@ -1,0 +1,216 @@
+// Claude API client and the Lumo lesson pipeline.
+// Calls go straight from the browser with the student's own key (demo only).
+import * as mock from './mock.js';
+
+const API = 'https://api.anthropic.com/v1/messages';
+const ruleCache = {};
+
+export const settings = {
+  get key() { return store('lumo.key') || ''; },
+  set key(v) { store('lumo.key', v); },
+  get model() { return store('lumo.model') || 'claude-sonnet-5-5'; },
+  set model(v) { store('lumo.model', v); },
+  get fastModel() { return store('lumo.fastModel') || 'claude-haiku-5-5'; },
+  set fastModel(v) { store('lumo.fastModel', v); },
+  get demoMode() { return store('lumo.demo') === '1'; },
+  set demoMode(v) { store('lumo.demo', v ? '1' : '0'); },
+};
+
+function store(k, v) {
+  try {
+    if (v === undefined) return localStorage.getItem(k);
+    if (v === null || v === '') localStorage.removeItem(k); else localStorage.setItem(k, v);
+  } catch { return null; }
+}
+
+async function rules(...names) {
+  const parts = [];
+  for (const n of names) {
+    if (!ruleCache[n]) {
+      const r = await fetch(`rules/${n}.md`);
+      ruleCache[n] = r.ok ? await r.text() : '';
+    }
+    parts.push(ruleCache[n]);
+  }
+  return parts.join('\n\n---\n\n');
+}
+
+async function callClaude({ system, user, model, maxTokens = 4096, webSearch = 0, onLog }) {
+  if (!settings.key) throw new Error('Add your Anthropic API key in Settings first.');
+  const tools = webSearch ? [{ type: 'web_search_20250305', name: 'web_search', max_uses: webSearch }] : undefined;
+  let messages = [{ role: 'user', content: user }];
+  const allContent = [];
+  for (let turn = 0; turn < 4; turn++) {
+    const res = await fetch(API, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-api-key': settings.key,
+        'anthropic-version': '2023-06-01',
+        'anthropic-dangerous-direct-browser-access': 'true',
+      },
+      body: JSON.stringify({ model: model || settings.model, max_tokens: maxTokens, system, messages, tools }),
+    });
+    if (!res.ok) {
+      let msg = `API error ${res.status}`;
+      try { const j = await res.json(); msg += ': ' + (j.error?.message || JSON.stringify(j)); } catch {}
+      throw new Error(msg);
+    }
+    const data = await res.json();
+    for (const b of data.content) {
+      allContent.push(b);
+      if (b.type === 'server_tool_use' && b.name === 'web_search' && onLog) onLog(`Searching: ${b.input?.query || ''}`);
+    }
+    if (data.stop_reason === 'pause_turn') {
+      messages = [{ role: 'user', content: user }, { role: 'assistant', content: data.content }];
+      continue;
+    }
+    break;
+  }
+  const text = allContent.filter((b) => b.type === 'text').map((b) => b.text).join('');
+  const citations = [];
+  for (const b of allContent) {
+    if (b.type === 'text' && b.citations) for (const c of b.citations) if (c.url) citations.push({ url: c.url, title: c.title });
+  }
+  return { text, citations };
+}
+
+export function parseJSON(text) {
+  const fence = text.match(/```(?:json)?\s*([\s\S]*?)```/);
+  let s = fence ? fence[1] : text;
+  const a = s.indexOf('{'); const b = s.lastIndexOf('}');
+  if (a < 0 || b < 0) throw new Error('The agent did not return JSON. Try again.');
+  return JSON.parse(s.slice(a, b + 1));
+}
+
+async function ask(step, opts) {
+  const { text, citations } = await callClaude(opts);
+  try {
+    const json = parseJSON(text);
+    if (citations.length && !json._citations) json._citations = citations;
+    return json;
+  } catch (e) {
+    throw new Error(`${step}: ${e.message}`);
+  }
+}
+
+// ---------- Interest drill-down ----------
+export async function suggestInterests(path) {
+  if (settings.demoMode) return mock.suggest(path);
+  const system = await rules('00-core', 'interest-onboarding', 'safety');
+  const user = `The student's current interest path (broad to specific): ${JSON.stringify(path)}.
+Suggest the next, more specific level. If the last item is already very specific, infer its parent levels.
+Return JSON only:
+{"declined": false, "decline_message": "", "parents": ["broader levels to prepend if the typed item was specific, else empty"], "label": "short question for this level, e.g. which genre?", "options": ["3 to 5 real options"], "is_leaf": false}`;
+  return ask('Interest suggestions', { system, user, model: settings.fastModel, maxTokens: 600 });
+}
+
+// ---------- Syllabi ----------
+export async function readSyllabi(syllabi, courseCodes, onLog) {
+  if (settings.demoMode || !syllabi.length) return { courses: [] };
+  const system = await rules('00-core', 'semester-intake');
+  const docs = syllabi.map((s) => `### ${s.name}\n${s.text.slice(0, 60000)}`).join('\n\n');
+  onLog?.('Reading syllabi');
+  const user = `Course codes found in the Canvas calendar: ${JSON.stringify(courseCodes)}.
+Syllabi:\n${docs}
+Return JSON only:
+{"courses": [{"code": "e.g. TECHIE 5310 (match a Canvas code where possible)", "title": "course title", "topics": [{"week": "1", "title": "topic", "page": "p. 2"}], "assessments": [{"name": "", "date": "", "weight": "", "page": ""}]}]}
+Use only what the syllabi say. Leave unknown fields empty.`;
+  return ask('Reading syllabi', { system, user, maxTokens: 8000 });
+}
+
+// ---------- Lesson pipeline ----------
+export async function readLecture({ node, material, onLog }) {
+  if (settings.demoMode) return mock.readLecture(node);
+  const system = await rules('00-core', 'course-materials', 'fidelity');
+  onLog?.('Reading the material');
+  const user = `Lesson node: "${node.title}" in ${node.code}.
+Course material (page markers like [p.3] show source pages):
+${material.text ? material.text.slice(0, 120000) : '(no material provided: Syllabus only mode, use only the node title and keep concepts general)'}
+Return JSON only:
+{"enough": true, "syllabus_only": ${material.text ? 'false' : 'true'},
+ "objectives": [{"id": "c1", "name": "2-3 word name", "text": "objective in the course's own terms", "page": "p. 3"}],
+ "locked_facts": [{"id": "f1", "concept": "c1", "text": "definition / formula / term / answer", "page": "p. 3", "quote": "short supporting passage from the material, max 40 words"}]}
+Exactly 3 objectives if the material supports 3, otherwise fewer.`;
+  return ask('Reading the lecture', { system, user, maxTokens: 4000 });
+}
+
+export async function chooseAngle({ node, lecture, interests, recent = [], forceInterest, onLog }) {
+  if (settings.demoMode) return mock.chooseAngle(forceInterest);
+  const system = await rules('00-core', 'interest-selection', 'lenses', 'research', 'fidelity', 'safety');
+  onLog?.('Weighing every level of your interests');
+  const pool = forceInterest ? [forceInterest] : interests;
+  const user = `Lesson: "${node.title}" (${node.code}).
+Concepts and locked facts: ${JSON.stringify({ objectives: lecture.objectives, locked_facts: lecture.locked_facts })}
+Student interest paths (broad to specific): ${JSON.stringify(pool)}
+Angles used in recent lessons (avoid repeating): ${JSON.stringify(recent)}
+Do this: list candidates across every level of every path and every lens, shortlist the top 3 on fit, specificity and variety, research each with web search (find the specific facts the scenes would need, cite real sources), then choose one.
+Return JSON only:
+{"interest_path": [], "level": "", "entity": "", "lens": "the business | how it's made | the numbers | the people | inside it", "hook_entity": "", "why": "one sentence for the student",
+ "fallback_used": 1,
+ "candidates": [{"level": "", "entity": "", "lens": "", "fit": 0, "grounding": 0, "specificity": 0, "variety": 0, "kept": true, "note": ""}],
+ "fact_sheet": [{"id": "w1", "entity": "", "lens": "", "text": "one sentence the source supports", "source_url": "", "source_title": "", "source_date": "", "quote": ""}],
+ "avoid": ["plausible things that are NOT true in this world"]}`;
+  return ask('Choosing the angle', { system, user, maxTokens: 6000, webSearch: 8, onLog });
+}
+
+const LESSON_SCHEMA = `{
+ "title": "", "lens_tag": "<level> · <lens>", "illustrative_note": "e.g. Illustrative numbers, not Bungie's real figures. Empty if none",
+ "hook": {"text": "the real puzzle in 1-2 sentences", "question": "ends with a question", "setting": "one short line placing the student in the scene"},
+ "concepts": [{"id": "c1", "name": "", "source_page": "p. 3", "original_text": "the exact source passage",
+   "teach": {"heading": "the locked fact in plain words", "body": "1-2 sentences linking the example back to the concept",
+     "example": [{"label": "", "detail": "", "value": "", "best": true}]},
+   "practice": [{"prompt": "", "options": ["", "", ""], "answer": 0, "why_right": "",
+     "misconception": "the likely wrong idea behind the tempting wrong option",
+     "reframe": {"title": "Try it from another angle", "explain": "", "bars": [{"label": "", "segments": [{"label": "", "value": 0, "kind": "cost|value|neutral"}]}]},
+     "worked_example": "a similar item solved step by step"}]}],
+ "boss": {"name": "", "setup": "", "rounds": [{"prompt": "", "options": ["", "", "", ""], "answer": 0, "explain": ""}]},
+ "reward": {"card_name": "", "you_can_now": ["", "", ""]}
+}`;
+
+export async function generateLesson({ node, lecture, angle, tone, fixes, onLog }) {
+  if (settings.demoMode) return mock.lesson(angle);
+  const system = await rules('00-core', 'fidelity', 'lenses', 'lesson-format', 'feedback');
+  onLog?.(fixes ? 'Rewriting the cards that failed the check' : 'Writing your skill path');
+  const user = `Lesson node: "${node.title}" (${node.code}). Tone: ${tone || 'hype'}.
+Locked course facts (never change their meaning): ${JSON.stringify(lecture)}
+Chosen angle: ${JSON.stringify({ level: angle.level, entity: angle.entity, lens: angle.lens, hook_entity: angle.hook_entity })}
+Fact sheet (the ONLY specific world facts you may state): ${JSON.stringify(angle.fact_sheet)}
+Avoid list: ${JSON.stringify(angle.avoid)}
+${fixes ? 'The checker failed these items; fix them and keep everything else: ' + JSON.stringify(fixes) : ''}
+One concept entry per objective, 1-2 practice items each, a boss with 2-3 rounds. "bars" are for a visual reframe: use them when the concept has quantities, otherwise return an empty list and put the reframe in "explain".
+Return JSON only in this shape:
+${LESSON_SCHEMA}`;
+  return ask('Writing the lesson', { system, user, maxTokens: 12000 });
+}
+
+export async function verifyLesson({ lecture, angle, lesson, material, onLog }) {
+  if (settings.demoMode) return { pass: true, blocking_failures: [], warnings: [] };
+  const system = await rules('00-core', 'verification', 'fidelity');
+  onLog?.('Independent check: course facts and world facts');
+  const user = `Course source (excerpt): ${material.text ? material.text.slice(0, 60000) : '(syllabus only)'}
+Locked facts: ${JSON.stringify(lecture.locked_facts)}
+Fact sheet: ${JSON.stringify(angle.fact_sheet)}
+Avoid list: ${JSON.stringify(angle.avoid)}
+Lesson to check: ${JSON.stringify(lesson)}
+Return JSON only: {"pass": true, "blocking_failures": [{"card": "", "check": 0, "claim": "", "fix": ""}], "warnings": [{"card": "", "note": ""}]}`;
+  return ask('Checking the lesson', { system, user, maxTokens: 3000, webSearch: 3, onLog });
+}
+
+export async function swapTeachCard({ node, lecture, interestPath, recent, onLog }) {
+  const angle = await chooseAngle({ node, lecture, interests: [], recent, forceInterest: interestPath, onLog });
+  if (settings.demoMode) return { angle, card: mock.swapCard(interestPath) };
+  const system = await rules('00-core', 'fidelity', 'lenses', 'lesson-format');
+  const user = `Write ONLY the first concept's teach card for "${node.title}" using this angle and fact sheet.
+Concept and locked facts: ${JSON.stringify({ objective: lecture.objectives[0], facts: lecture.locked_facts.filter((f) => f.concept === lecture.objectives[0]?.id) })}
+Angle: ${JSON.stringify({ level: angle.level, entity: angle.entity, lens: angle.lens })}
+Fact sheet: ${JSON.stringify(angle.fact_sheet)}  Avoid: ${JSON.stringify(angle.avoid)}
+Return JSON only: {"lens_tag": "", "heading": "", "body": "", "example": [{"label": "", "detail": "", "value": "", "best": true}], "illustrative_note": ""}`;
+  const card = await ask('Interest swap', { system, user, maxTokens: 2000 });
+  return { angle, card };
+}
+
+export async function testKey() {
+  const { text } = await callClaude({ system: 'Reply with OK.', user: 'ping', model: settings.fastModel, maxTokens: 5 });
+  return text;
+}

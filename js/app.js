@@ -1,0 +1,700 @@
+import { esc, icon, LOGO, setupHeader, toast } from './ui.js';
+import { parseICS, groupByCourse, daysBetween, fmtDate } from './ics.js';
+import { extractText } from './files.js';
+import * as api from './api.js';
+import { settings } from './api.js';
+
+const $app = document.getElementById('app');
+const XP = { item: 10, retry: 5, boss: 20, clear: 20 };
+
+// ---------------- State ----------------
+const blank = () => ({
+  view: 'landing', today: '2026-08-19', syllabi: [], icsText: '', icsName: '', sampleCourses: null,
+  courses: [], minutes: 20, materials: {}, interests: [], tone: 'Hype', formats: ['Read', 'Hands-on'],
+  xp: 0, cleared: {}, cards: [], recentAngles: [], flags: [], selectedCourse: null, selectedNode: null,
+});
+let S = load();
+let T = {}; // transient (not saved): drill-down, pipeline, lesson play state
+
+function load() {
+  try { return { ...blank(), ...JSON.parse(localStorage.getItem('lumo.state') || '{}') }; } catch { return blank(); }
+}
+function save() {
+  try { localStorage.setItem('lumo.state', JSON.stringify(S)); }
+  catch { toast('Browser storage is full: progress will reset on reload. Remove some large files.'); }
+}
+function go(view, extra = {}) { Object.assign(S, extra, { view }); save(); render(); window.scrollTo(0, 0); }
+const today = () => { const [y, m, d] = S.today.split('-').map(Number); return new Date(y, m - 1, d, 9, 0); };
+const events = () => (S.icsText ? parseICS(S.icsText) : []);
+function courseList() {
+  const groups = groupByCourse(events().filter((e) => e.date.getFullYear() >= today().getFullYear() - 0));
+  return groups.map((g) => {
+    const meta = S.courses.find((c) => norm(c.code) === norm(g.code)) || (S.sampleCourses || {})[g.code] || {};
+    const upcoming = g.events.filter((e) => e.date >= startOfDay(today()));
+    return { code: g.code, title: meta.title || '', topics: meta.topics || [], events: g.events, upcoming, next: upcoming[0] };
+  }).sort((a, b) => (a.next?.date || 9e15) - (b.next?.date || 9e15));
+}
+const norm = (c) => String(c || '').replace(/\s+/g, '').toUpperCase();
+const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+
+// ---------------- Render ----------------
+function render() {
+  const v = VIEWS[S.view] || VIEWS.landing;
+  $app.innerHTML = v();
+  if (T.afterRender) { const f = T.afterRender; T.afterRender = null; f(); }
+}
+
+const VIEWS = {
+  landing() {
+    return `<div style="min-height:100vh;display:flex;flex-direction:column">
+    <header class="topbar" style="position:static;background:none;border:0">${LOGO}
+      <div class="row"><button class="btn sec" data-act="settings">${icon('gear', 16)}Settings</button>
+      ${S.courses.length || S.icsText ? `<button class="btn sec" data-act="go" data-to="tree">Continue my semester</button>` : ''}
+      <button class="btn pri" data-act="start">Get started</button></div></header>
+    <main class="main" style="padding-top:40px">
+      <section class="row" style="gap:48px;align-items:center">
+        <div class="col" style="flex:1 1 440px;gap:22px">
+          <span class="tag">For undergrad and grad students</span>
+          <h1 style="font-size:58px;line-height:1.02">Every lecture,<br>levelled up in<br><span style="color:#5B8CFF">your world.</span></h1>
+          <p class="mut" style="font-size:18px;max-width:520px">Drop in your syllabi and Canvas calendar. Lumo turns each lecture into a skill path set in the real world of what you love: same concepts, same answers, a world you want to spend time in.</p>
+          <div class="row"><button class="btn pri" data-act="start" style="min-height:56px;padding:0 28px;font-size:16px">Start with your semester ${icon('arrow')}</button>
+          <button class="btn sec" data-act="demo" style="min-height:56px">Try demo mode</button></div>
+          <p class="mut" style="font-size:13px">${settings.key ? 'API key saved in this browser.' : 'Live mode needs an Anthropic API key (Settings). Demo mode runs without one.'}</p>
+        </div>
+        <div class="col" style="flex:1 1 380px">
+          ${[['cal', 'Bring your semester', 'Syllabi and your Canvas feed become skill trees with real deadlines.'],
+            ['game', 'Tell us what you love', 'Type anything. Lumo helps you get specific, branch by branch.'],
+            ['search', 'Grounded in the real world', 'The agent researches your interest and cites its sources. Course facts stay locked to your reading.'],
+            ['tree', 'Clear the skill path', 'Hook, three concepts, a boss. One sitting, done.']].map(([i, t, d]) =>
+            `<div class="c2 pad-s row" style="gap:14px;flex-wrap:nowrap"><div class="ibox">${icon(i, 22, '#5B8CFF')}</div><div><strong>${t}</strong><p class="mut" style="font-size:14px">${d}</p></div></div>`).join('')}
+        </div>
+      </section>
+    </main></div>`;
+  },
+
+  syllabi() {
+    return `${setupHeader(1)}<main class="main narrow">
+      <div class="col"><span class="tag">Step 1 of 5</span><h1>Drop in every syllabus for this term</h1>
+      <p class="mut" style="font-size:16px">PDF, Word or text. Lumo pulls topics, deadlines and grading weights. Optional: your Canvas calendar alone also works.</p></div>
+      ${dropzone('syllabi', 'Drag syllabi here, or browse', 'PDF, .docx or .txt · several at once', true)}
+      <section class="card" aria-label="Uploaded syllabi"><div class="row pad-s" style="justify-content:space-between"><strong>${S.syllabi.length} file${S.syllabi.length === 1 ? '' : 's'}</strong><span class="mut" style="font-size:14px">Read in your browser</span></div>
+      <ul class="list">${S.syllabi.map((s, i) => `<li><div class="ibox" style="width:38px;height:38px">${icon('file', 18, '#7FA6FF')}</div><div style="flex:1"><strong>${esc(s.name)}</strong><p class="mut" style="font-size:13px">${Math.round(s.text.length / 1000)}k characters</p></div><span class="ok" style="font-weight:700;font-size:13px">${icon('check', 15)} Read</span><button class="btn sec sm" data-act="rmSyl" data-i="${i}" aria-label="Remove ${esc(s.name)}">${icon('x', 14)}</button></li>`).join('') || '<li class="mut">No syllabi yet</li>'}</ul></section>
+      </main>${footer('landing', 'canvas', S.syllabi.length ? 'Continue' : 'Skip for now')}`;
+  },
+
+  canvas() {
+    const ev = events();
+    const cl = courseList();
+    return `${setupHeader(2)}<main class="main narrow">
+      <div class="col"><span class="tag">Step 2 of 5</span><h1>Link your Canvas calendar</h1><p class="mut" style="font-size:16px">Real due dates power the countdowns on every skill tree.</p></div>
+      ${dropzone('ics', 'Drop your Canvas .ics file', 'In Canvas: Calendar › Calendar Feed › download the file', false, '.ics')}
+      <div class="row"><button class="btn sec" data-act="sampleIcs">${icon('cal', 16)}Use the sample Fall 2026 calendar</button>
+      <span class="mut" style="font-size:13px">Feed links can't be fetched from a static page, so upload the file.</span></div>
+      ${ev.length ? `<section class="card pad glowcard col"><div class="row" style="justify-content:space-between"><div class="row"><span class="dot done">${icon('check', 14, '#3BE08A', 3)}</span><strong class="d" style="font-size:20px">${ev.length} deadlines found</strong></div><span class="mut">${fmtDate(ev[0].date)} to ${fmtDate(ev[ev.length - 1].date)} · ${cl.length} courses</span></div>
+        <div class="row">${cl.map((c) => `<span class="chip static">${esc(c.code)} <span class="mut">${c.events.length}</span></span>`).join('')}</div>
+        <p class="mut" style="font-size:13px">${icon('shield', 14, '#7FA6FF')} Read in your browser. Lumo uses titles and dates only.</p></section>` : ''}
+      </main>${footer('syllabi', 'reading', 'Continue', !ev.length)}`;
+  },
+
+  reading() {
+    const p = T.semester || {};
+    if (!p.started) T.afterRender = runSemester;
+    const steps = [['Read syllabi', p.syl], ['Matched Canvas deadlines', p.ics], ['Built a skill tree per course', p.tree]];
+    return `${setupHeader(2)}<main class="main narrow">
+      <div class="row" style="gap:16px;flex-wrap:nowrap"><div class="orb">${icon('spark', 26, '#fff')}</div><div class="col" style="gap:4px"><h1>Growing your skill trees</h1><p class="mut">Watch it work.</p></div></div>
+      ${progressList(steps)}
+      ${p.error ? `<div class="note">${icon('alert', 18, '#FFB547')}<span>${esc(p.error)}</span></div>` : ''}
+      <div class="card pad-s log" id="log">${esc((p.log || []).join('\n'))}</div>
+      </main>${footer('canvas', 'confirm', 'Review my semester', !p.done)}`;
+  },
+
+  confirm() {
+    const cl = courseList();
+    return `${setupHeader(3)}<main class="main">
+      <div class="col"><span class="tag">Step 3 of 5</span><h1>Your semester, as a map</h1><p class="mut">Today in this demo: ${fmtDate(today())}. Fix anything that looks off.</p></div>
+      <div class="grid2">${cl.map((c) => `<div class="c2 pad-s col" style="gap:4px"><div class="row" style="justify-content:space-between"><strong>${esc(c.code)}</strong>${icon('tree', 18, '#5B8CFF')}</div>
+        <span class="mut" style="font-size:13px">${esc(c.title || 'Title from syllabus not found')} · ${c.events.length} deadlines${c.topics.length ? ` · ${c.topics.length} topics` : ''}</span>
+        ${c.next ? `<span style="font-size:13px;font-weight:600;color:#FFB547">Next: ${esc(c.next.title)} · ${fmtDate(c.next.date)}</span>` : '<span class="mut" style="font-size:13px">Nothing upcoming</span>'}</div>`).join('')}</div>
+      <section class="card pad col"><strong>Time you can give most days</strong>
+        <div class="row" role="radiogroup" aria-label="Minutes per day">${[10, 20, 30].map((m) => `<button class="chip ${S.minutes === m ? 'sel' : ''}" role="radio" aria-checked="${S.minutes === m}" data-act="minutes" data-m="${m}">${m} min</button>`).join('')}</div>
+        <p class="mut" style="font-size:13px">Change it any day. Lumo never asks how long a task will take.</p></section>
+      </main>${footer('canvas', 'materials', 'Looks right')}`;
+  },
+
+  materials() {
+    const cl = courseList();
+    return `${setupHeader(4)}<main class="main narrow">
+      <div class="row" style="justify-content:space-between;align-items:flex-end"><div class="col" style="max-width:620px"><span class="tag">Step 4 of 5 · optional</span><h1>Got lecture notes or course docs?</h1>
+      <p class="mut" style="font-size:16px">Lessons are built from these. Add what you have, or skip and add them from any lesson later.</p></div><button class="btn sec" data-act="go" data-to="interests">Skip for now</button></div>
+      <section class="card"><ul class="list">${cl.map((c) => {
+        const files = S.materials[c.code] || [];
+        return `<li><div style="flex:1 1 260px"><strong>${esc(c.code)}</strong> <span class="mut" style="font-size:13px">${esc(c.title)}</span>
+          <div class="row" style="margin-top:6px">${files.map((f, i) => `<span class="chip sm static">${icon('file', 13, '#7FA6FF')}${esc(f.name)}<button class="btn sm" style="min-height:24px;padding:0 4px" data-act="rmMat" data-code="${esc(c.code)}" data-i="${i}" aria-label="Remove ${esc(f.name)}">${icon('x', 12)}</button></span>`).join('') || '<span class="mut" style="font-size:13px">No files yet</span>'}</div></div>
+          <label class="btn sec sm">${icon('plus', 14)}Add<input type="file" class="sr" multiple accept=".pdf,.docx,.txt,.md" data-in="matfile" data-code="${esc(c.code)}"></label>
+          <button class="btn sec sm" data-act="pasteMat" data-code="${esc(c.code)}">Paste text</button></li>`;
+      }).join('')}</ul></section>
+      <p class="mut" style="font-size:14px;display:flex;gap:10px">${icon('alert', 18, '#FFB547')}Lessons without material still show on your skill tree. Starting one asks for a file first, because lessons from the syllabus alone can be inaccurate.</p>
+      </main>${footer('confirm', 'interests', 'Continue')}`;
+  },
+
+  interests() {
+    const d = T.drill || { path: [], levels: [] };
+    return `${setupHeader(5)}<main class="main">
+      <div class="row" style="justify-content:space-between;align-items:flex-end;gap:20px">
+        <div class="col"><span class="tag">Step 5 of 5</span><h1>What are you into?</h1><p class="mut" style="font-size:16px">Type anything. Each pick branches into something more specific. Stop when it feels like you. Up to 3.</p></div>
+        <form class="row" style="flex:0 1 440px;flex-wrap:nowrap" data-form="interest"><label class="sr" for="int">Interest</label><input id="int" class="field" placeholder="e.g. gaming, basketball, baking" autocomplete="off" ${S.interests.length >= 3 ? 'disabled' : ''}><button class="btn pri" ${S.interests.length >= 3 ? 'disabled' : ''}>${icon('plus')}Add</button></form>
+      </div>
+      ${d.path.length ? `<section class="card pad" aria-label="Interest tree"><div class="row" style="align-items:stretch;flex-wrap:nowrap;overflow-x:auto;gap:10px">
+        ${d.path.map((p, i) => `${i ? `<div style="padding-top:34px;color:#5B8CFF" aria-hidden="true">${icon('arrow', 20)}</div>` : ''}<div class="col" style="flex:0 0 160px;gap:10px"><span class="tag grey">${esc(d.labels?.[i] || (i ? 'Level ' + (i + 1) : 'You typed'))}</span>
+          ${(d.options?.[i] || [p]).map((o) => `<button class="chip ${o === p ? (i === d.path.length - 1 ? 'goldsel' : 'sel') : ''}" data-act="pick" data-level="${i}" data-opt="${esc(o)}">${esc(o)}</button>`).join('')}</div>`).join('')}
+        ${d.loading ? `<div style="padding-top:34px"><span class="spin"></span></div>` : d.next ? `<div style="padding-top:34px;color:#5B8CFF" aria-hidden="true">${icon('arrow', 20)}</div><div class="col" style="flex:0 0 170px;gap:10px"><span class="tag">${esc(d.next.label)}</span>${d.next.options.map((o) => `<button class="chip" data-act="pick" data-level="${d.path.length}" data-opt="${esc(o)}">${esc(o)}</button>`).join('')}
+          <form data-form="other" class="row" style="flex-wrap:nowrap"><label class="sr" for="oth">Something else</label><input id="oth" class="field" style="min-height:38px;font-size:13px" placeholder="Something else…"></form></div>` : ''}
+        </div>${d.declined ? `<p class="warn" style="margin-top:10px">${esc(d.declined)}</p>` : ''}
+        <div class="row" style="margin-top:16px"><button class="btn pri" data-act="saveInterest">Done: ${esc(d.path[d.path.length - 1])}</button><button class="btn sec" data-act="clearDrill">Start over</button></div></section>` : ''}
+      <div class="row" style="align-items:stretch">
+        <section class="card pad col" style="flex:1 1 420px"><div class="row" style="justify-content:space-between"><strong>Your interests</strong><span class="mut">${S.interests.length} of 3</span></div>
+          ${S.interests.map((p, i) => `<div class="c2 pad-s row" style="justify-content:space-between"><span style="font-weight:600">${p.map(esc).join(' › ')}</span><button class="btn sec sm" data-act="rmInterest" data-i="${i}" aria-label="Remove">${icon('x', 14)}</button></div>`).join('') || '<p class="mut">None yet</p>'}</section>
+        <section class="card pad col" style="flex:1 1 300px"><strong>Tone</strong><div class="row">${['Hype', 'Chill', 'Witty'].map((t) => `<button class="chip ${S.tone === t ? 'sel' : ''}" data-act="tone" data-t="${t}">${t}</button>`).join('')}</div>
+          <strong>Format mix</strong><div class="row">${['Read', 'Listen', 'Hands-on'].map((t) => `<button class="chip ${S.formats.includes(t) ? 'sel' : ''}" data-act="fmt" data-t="${t}">${t}</button>`).join('')}</div></section>
+      </div></main>${footer('materials', 'tree', 'Open my skill trees', !S.interests.length)}`;
+  },
+
+  tree() { return appShell(treeView()); },
+  building() { return buildingView(); },
+  concept() { return conceptView(); },
+  lesson() { return lessonView(); },
+  complete() { return appShell(completeView()); },
+  swap() { return appShell(swapView()); },
+};
+
+// ---------------- Shared pieces ----------------
+function dropzone(kind, title, sub, multiple, accept = '.pdf,.docx,.txt,.md') {
+  return `<label class="drop" data-drop="${kind}"><div class="ibox blue" style="width:56px;height:56px">${icon('upload', 26, '#fff')}</div>
+    <div style="flex:1 1 300px"><strong style="font-size:17px">${title}</strong><p class="mut" style="font-size:14px">${sub}</p></div>
+    <input type="file" class="sr" ${multiple ? 'multiple' : ''} accept="${accept}" data-in="${kind}"></label>`;
+}
+function footer(back, next, label, disabled = false) {
+  return `<footer class="footer"><button class="btn sec" data-act="go" data-to="${back}">Back</button>
+    <button class="btn pri" data-act="go" data-to="${next}" ${disabled ? 'disabled' : ''}>${label} ${icon('arrow')}</button></footer>`;
+}
+function progressList(steps) {
+  return `<ol class="card list" style="padding:4px 0">${steps.map(([t, st, n]) => {
+    const ic = st === 'done' ? icon('check', 18, '#3BE08A') : st === 'run' ? '<span class="spin"></span>' : st === 'err' ? icon('alert', 18, '#FFB547') : icon('clock', 18, '#5D6B95');
+    return `<li class="${st === 'run' ? 'active' : ''}">${ic}<span style="flex:1;${st ? '' : 'color:#9AA8CF'};${st === 'run' ? 'font-weight:700' : ''}">${esc(t)}</span>${n ? `<span class="mut" style="font-size:13px">${esc(n)}</span>` : ''}</li>`;
+  }).join('')}</ol>`;
+}
+function level() { const lvl = Math.floor(S.xp / 1000) + 1; return { lvl, pct: Math.round((S.xp % 1000) / 10) }; }
+function appShell(inner) {
+  const { lvl, pct } = level();
+  const nextAll = courseList().filter((c) => c.next).map((c) => ({ c, e: c.next })).sort((a, b) => a.e.date - b.e.date)[0];
+  return `<div class="app"><aside class="side">${LOGO}
+    <div class="c2 pad-s col" style="gap:10px"><div class="row" style="flex-wrap:nowrap"><div class="dot" style="width:42px;height:42px;border:2px solid #5B8CFF;background:#1E2C5C">${icon('star', 18, '#FFC940')}</div><div><strong>You</strong><div class="goldt" style="font-size:12px;font-weight:700">Level ${lvl}</div></div></div>
+      <div class="bar"><div class="fill" style="width:${pct}%;background:#FFC940;box-shadow:0 0 12px rgba(255,201,64,.7)"></div></div>
+      <div class="row" style="justify-content:space-between;font-size:12px"><span class="mut">${S.xp} XP</span><span class="mut">${S.cards.length} cards</span></div></div>
+    <nav class="col" style="gap:4px" aria-label="Main">
+      <button class="navlink ${S.view === 'tree' ? 'on' : ''}" data-act="go" data-to="tree">${icon('tree', 18, S.view === 'tree' ? '#5B8CFF' : undefined)}Skill trees</button>
+      <button class="navlink" data-act="go" data-to="interests">${icon('game', 18)}Interests</button>
+      <button class="navlink" data-act="go" data-to="materials">${icon('file', 18)}Course materials</button>
+      <button class="navlink" data-act="settings">${icon('gear', 18)}Settings</button></nav>
+    ${nextAll ? `<div class="c2 pad-s col" style="margin-top:auto;gap:4px"><span class="tag">Next deadline</span><strong style="font-size:14px">${esc(nextAll.e.title)}</strong><span class="mut" style="font-size:12px">${esc(nextAll.c.code)} · ${fmtDate(nextAll.e.date)} · ${dayWord(daysBetween(today(), nextAll.e.date))}</span></div>` : ''}
+    ${settings.demoMode ? '<span class="chip sm static goldchip">Demo mode</span>' : ''}
+    </aside><div class="content">${inner}</div></div>`;
+}
+const dayWord = (n) => (n <= 0 ? 'today' : n === 1 ? 'tomorrow' : `in ${n} days`);
+
+// ---------------- Skill tree ----------------
+function nodesFor(c) {
+  const list = c.upcoming.slice(0, 8).map((e) => ({ id: e.uid, title: e.title, code: c.code, date: e.date.toISOString(), type: e.type }));
+  const nextLesson = list.find((n) => n.type === 'lesson' && !S.cleared[n.id]);
+  return list.map((n) => ({ ...n, state: S.cleared[n.id] ? 'done' : n.type !== 'lesson' ? 'boss' : n === nextLesson ? 'next' : 'open' }));
+}
+function treeView() {
+  const cl = courseList();
+  if (!cl.length) return `<main class="main"><h1>No calendar yet</h1><p class="mut">Add your Canvas calendar to grow your skill trees.</p><button class="btn pri" data-act="go" data-to="canvas" style="align-self:flex-start">Add calendar</button></main>`;
+  const c = cl.find((x) => x.code === S.selectedCourse) || cl[0];
+  const nodes = nodesFor(c);
+  const sel = nodes.find((n) => n.id === S.selectedNode) || nodes.find((n) => n.state === 'next') || nodes[0];
+  const hasMat = settings.demoMode || (S.materials[c.code] || []).length > 0;
+  const W = 620, gap = 118, xs = [310, 240, 310, 380];
+  const pos = nodes.map((n, i) => ({ x: xs[i % 4], y: 60 + i * gap }));
+  const H = Math.max(200, 60 + nodes.length * gap);
+  const path = pos.map((p, i) => (i ? `C ${pos[i - 1].x} ${pos[i - 1].y + gap / 2} ${p.x} ${p.y - gap / 2} ${p.x} ${p.y}` : `M ${p.x} ${p.y}`)).join(' ');
+  const nodeHtml = nodes.map((n, i) => {
+    const p = pos[i]; const big = n.state === 'next' || n.type !== 'lesson'; const sz = big ? 80 : 66;
+    const need = n.type === 'lesson' && n.state !== 'done' && !hasMat;
+    const cls = n.state === 'done' ? 'done' : n.type !== 'lesson' ? 'boss' : n.state === 'next' ? (need ? 'next need' : 'next') : need ? 'need' : '';
+    const ic = n.state === 'done' ? icon('check', 26, '#3BE08A', 3) : n.type !== 'lesson' ? icon('trophy', 30, '#FFC940') : n.state === 'next' ? icon('play', 28, '#fff') : need ? icon('upload', 22, '#FFB547') : icon('book', 22, '#7C89B0');
+    const right = p.x >= 310; const left = right ? p.x + sz / 2 + 14 : p.x - sz / 2 - 184;
+    return `<button class="tnode ${cls}" style="left:${p.x - sz / 2}px;top:${p.y - sz / 2}px;width:${sz}px;height:${sz}px;${n.id === sel?.id ? 'outline:3px solid #FFC940;outline-offset:4px' : ''}" data-act="node" data-id="${esc(n.id)}" aria-label="${esc(n.title)}">${ic}</button>
+      <div class="tlabel" style="left:${left}px;top:${p.y - 22}px;width:170px;${right ? '' : 'text-align:right'}"><strong style="font-size:14px">${esc(n.title)}</strong><div class="mut" style="font-size:12px">${n.type !== 'lesson' ? 'Checkpoint · ' : ''}${fmtDate(new Date(n.date))}</div></div>`;
+  }).join('');
+  return `<main class="main" style="max-width:1100px">
+    <div class="row" role="tablist" aria-label="Courses">${cl.map((x) => `<button role="tab" aria-selected="${x.code === c.code}" class="chip ${x.code === c.code ? 'sel' : ''}" data-act="course" data-code="${esc(x.code)}">${esc(x.code)}</button>`).join('')}</div>
+    <div class="col" style="gap:4px"><span class="tag">${esc(c.code)}${c.title ? ' · ' + esc(c.title) : ''}</span><h1>Skill tree</h1></div>
+    <div class="row" style="align-items:flex-start;gap:22px">
+      <section class="card" style="flex:999 1 540px;min-width:0;padding:12px;overflow-x:auto" aria-label="Skill tree">
+        ${nodes.length ? `<div class="tree" style="width:${W}px;height:${H}px"><svg aria-hidden="true" width="${W}" height="${H}" style="position:absolute;inset:0"><path d="${path}" stroke="#22305C" stroke-width="4" fill="none" stroke-linecap="round"/></svg>${nodeHtml}</div>` : '<p class="mut pad">Nothing upcoming in this course.</p>'}
+      </section>
+      ${sel ? lessonPanel(sel, hasMat) : ''}
+    </div></main>`;
+}
+function lessonPanel(n, hasMat) {
+  const isLesson = n.type === 'lesson';
+  return `<aside class="card pad col" style="flex:1 1 280px;gap:14px" aria-label="Lesson path">
+    <span class="tag blue">${isLesson ? 'Lesson path' : 'Checkpoint'}</span><h2>${esc(n.title)}</h2>
+    <span class="mut" style="font-size:13px">${esc(n.code)} · ${fmtDate(new Date(n.date), true)} · ${dayWord(daysBetween(today(), new Date(n.date)))}</span>
+    ${isLesson ? `<ol class="list">${[['play', 'Hook'], ['book', 'Concept 1'], ['target', 'Concept 2'], ['tree', 'Concept 3'], ['trophy', 'Boss'], ['chest', 'Reward']].map(([i, t]) => `<li style="padding:8px 0;border:0">${icon(i, 16, i === 'trophy' || i === 'chest' ? '#FFC940' : '#7FA6FF')}<span class="mut" style="font-size:14px">${t}</span></li>`).join('')}</ol>
+      ${hasMat ? '' : `<div class="note" style="font-size:13px">${icon('upload', 16, '#FFB547')}<span>No material for this course yet.</span></div>`}
+      ${S.cleared[n.id] ? `<span class="ok" style="font-weight:700">${icon('check', 16)} Cleared</span>` : ''}
+      <button class="btn pri" data-act="startLesson" data-id="${esc(n.id)}" style="min-height:54px">${icon('play')}${S.cleared[n.id] ? 'Replay' : 'Start'}</button>`
+      : `<p class="mut" style="font-size:14px">Clear the lessons before it to be ready. Lumo orders them for you.</p>`}
+  </aside>`;
+}
+
+// ---------------- Pipeline ----------------
+function currentNode() {
+  for (const c of courseList()) for (const n of nodesFor(c)) if (n.id === T.nodeId) return n;
+  return null;
+}
+function materialFor(code) {
+  const files = S.materials[code] || [];
+  return { text: files.map((f) => `### ${f.name}\n${f.text}`).join('\n\n'), names: files.map((f) => f.name) };
+}
+function startLesson(id) {
+  T.nodeId = id;
+  const n = currentNode();
+  if (!n) return;
+  if (!(S.materials[n.code] || []).length && !settings.demoMode) return lowDataModal(n);
+  beginPipeline(false);
+}
+function lowDataModal(n) {
+  const bg = document.createElement('div');
+  bg.className = 'modalbg';
+  bg.innerHTML = `<section class="modal" role="dialog" aria-modal="true" aria-labelledby="ldt">
+    <div class="row" style="justify-content:space-between;flex-wrap:nowrap"><div class="col" style="gap:4px"><span class="tag">${esc(n.code)} · ${esc(n.title)}</span><h2 id="ldt">Unlock this lesson</h2></div><button class="btn sec iconbtn" data-close aria-label="Close">${icon('x')}</button></div>
+    <p class="mut">Lumo has no course material for ${esc(n.code)}. Add the slides, reading or your notes so the lesson matches what your professor teaches.</p>
+    <label class="drop" style="min-height:90px"><div class="ibox blue">${icon('upload', 22, '#fff')}</div><div><strong>Drop slides, PDF, notes or a transcript</strong><p class="mut" style="font-size:13px">Attached to ${esc(n.code)}</p></div><input type="file" class="sr" multiple accept=".pdf,.docx,.txt,.md" id="ldfile"></label>
+    <div class="note">${icon('alert', 20, '#FFB547')}<span>Without enough course material, this lesson can be inaccurate or miss what your class covers. It will be marked <strong>Syllabus only</strong>.</span></div>
+    <div class="row" style="justify-content:space-between"><button class="btn sec" data-anyway>Start anyway</button><span class="mut" style="font-size:13px" id="ldmsg"></span></div></section>`;
+  document.body.appendChild(bg);
+  bg.querySelector('[data-close]').onclick = () => bg.remove();
+  bg.querySelector('[data-anyway]').onclick = () => { bg.remove(); beginPipeline(true); };
+  bg.querySelector('#ldfile').onchange = async (e) => {
+    bg.querySelector('#ldmsg').textContent = 'Reading…';
+    const ok = await addMaterials(n.code, e.target.files);
+    if (ok) { bg.remove(); beginPipeline(false); } else bg.querySelector('#ldmsg').textContent = 'Could not read that file.';
+  };
+}
+function beginPipeline(syllabusOnly) {
+  T.pipe = { syllabusOnly, steps: {}, log: [], error: null };
+  T.play = null;
+  go('building');
+}
+function buildingView() {
+  const p = T.pipe || {};
+  const n = currentNode();
+  if (!p.started) T.afterRender = runPipeline;
+  const st = p.steps;
+  const steps = [['Read the course material', st.read, p.nRead], ['Weighed every level of your interests', st.angle, p.nAngle], ['Researched real facts about your world', st.research, p.nResearch], ['Wrote your skill path', st.write], ['Independent check: course facts and world facts', st.verify, p.nVerify]];
+  return `<header class="topbar">${LOGO}<span class="mut">${esc(n?.code || '')} · ${esc(n?.title || '')}</span></header>
+  <main class="main narrow">
+    <div class="row" style="gap:16px;flex-wrap:nowrap"><div class="orb">${icon('spark', 26, '#fff')}</div><div class="col" style="gap:4px"><h1>Building your skill path</h1><p class="mut">${p.syllabusOnly ? 'Syllabus only: no course material.' : 'From your course material.'} ${settings.demoMode ? 'Demo mode.' : 'Live agent.'}</p></div></div>
+    ${progressList(steps)}
+    ${p.error ? `<div class="note">${icon('alert', 20, '#FFB547')}<div class="col" style="gap:8px"><span>${esc(p.error)}</span><div class="row"><button class="btn sec sm" data-act="retryPipe">Try again</button><button class="btn sec sm" data-act="go" data-to="tree">Back to skill tree</button></div></div></div>` : ''}
+    <section class="card pad-s"><span class="tag grey">Agent log</span><div class="log" id="log">${esc(p.log.join('\n'))}</div></section>
+  </main>`;
+}
+function plog(msg) {
+  const p = T.pipe; p.log.push(msg);
+  const el = document.getElementById('log'); if (el) { el.textContent = p.log.join('\n'); el.scrollTop = el.scrollHeight; }
+}
+async function runPipeline() {
+  const p = T.pipe; p.started = true; p.error = null;
+  const n = currentNode();
+  const mat = p.syllabusOnly ? { text: '' } : materialFor(n.code);
+  const set = (k, v) => { p.steps[k] = v; render(); };
+  try {
+    set('read', 'run');
+    p.lecture = await api.readLecture({ node: n, material: mat, onLog: plog });
+    p.nRead = `${p.lecture.objectives.length} concepts`; set('read', 'done');
+    set('angle', 'run'); set('research', 'run');
+    p.angle = await api.chooseAngle({ node: n, lecture: p.lecture, interests: S.interests, recent: S.recentAngles.slice(-3), onLog: plog });
+    p.nAngle = `${p.angle.level} · ${p.angle.lens}`; p.nResearch = `${(p.angle.fact_sheet || []).length} sourced facts`;
+    p.steps.angle = 'done'; set('research', 'done');
+    set('write', 'run');
+    p.lesson = await api.generateLesson({ node: n, lecture: p.lecture, angle: p.angle, tone: S.tone, onLog: plog });
+    set('write', 'done');
+    set('verify', 'run');
+    let v = await api.verifyLesson({ lecture: p.lecture, angle: p.angle, lesson: p.lesson, material: mat, onLog: plog });
+    if (!v.pass && v.blocking_failures?.length) {
+      plog(`Checker flagged ${v.blocking_failures.length} item(s). Fixing.`);
+      p.lesson = await api.generateLesson({ node: n, lecture: p.lecture, angle: p.angle, tone: S.tone, fixes: v.blocking_failures, onLog: plog });
+      v = await api.verifyLesson({ lecture: p.lecture, angle: p.angle, lesson: p.lesson, material: mat, onLog: plog });
+    }
+    p.verify = v; p.nVerify = v.pass ? 'passed' : `${v.blocking_failures.length} open issue(s)`;
+    set('verify', v.pass ? 'done' : 'err');
+    if (p.syllabusOnly) p.lesson.syllabus_only = true;
+    setTimeout(() => go('concept'), 600);
+  } catch (e) {
+    p.error = e.message; plog('Error: ' + e.message);
+    for (const k of Object.keys(p.steps)) if (p.steps[k] === 'run') p.steps[k] = 'err';
+    render();
+  }
+}
+
+function conceptView() {
+  const p = T.pipe; const n = currentNode(); const L = p.lecture; const A = p.angle;
+  return `<header class="topbar">${LOGO}<span class="mut">${esc(n.code)} · ${esc(n.title)}</span></header>
+  <main class="main">
+    <div class="col"><span class="tag">Your skill path</span><h1>Here's what we pulled</h1><p class="mut">The lesson teaches only these. Remove anything wrong.</p></div>
+    <div class="row" style="align-items:flex-start;gap:22px">
+      <div class="col" style="flex:999 1 520px;min-width:0">
+        ${L.objectives.map((o, i) => `<div class="c2 pad-s row" style="flex-wrap:nowrap"><span class="dot" style="width:40px;height:40px;border:2px solid #5B8CFF;background:#16224A">${icon(['book', 'target', 'tree'][i % 3], 18, '#7FA6FF')}</span><div style="flex:1"><strong>${esc(o.text)}</strong><div class="src">${p.syllabusOnly ? 'Syllabus only' : 'Source · ' + esc(o.page || '')}</div></div>
+          ${L.objectives.length > 1 ? `<button class="btn sec iconbtn" data-act="rmObj" data-i="${i}" aria-label="Remove concept">${icon('x', 16)}</button>` : ''}</div>`).join('')}
+        ${p.syllabusOnly ? `<div class="note">${icon('alert', 18, '#FFB547')}<span>Syllabus only: this lesson can be inaccurate or miss what your class covers.</span></div>` : ''}
+      </div>
+      <aside class="card pad col" style="flex:1 1 340px" aria-label="Your world">
+        <span class="tag blue">Angle</span><strong style="font-size:17px">${esc(A.level)} · ${esc(A.lens)}</strong><p class="mut" style="font-size:14px">${esc(A.why)}</p>
+        <strong style="font-size:14px;margin-top:6px">World facts this lesson uses</strong>
+        ${(A.fact_sheet || []).map((f) => `<div style="font-size:13px;display:flex;gap:8px">${icon('check', 15, '#3BE08A')}<span>${esc(f.text)} ${f.source_url ? `<a href="${esc(f.source_url)}" target="_blank" rel="noopener">${esc(f.source_title || 'Source')}</a>` : `<span class="src">${esc(f.source_title || '')}</span>`}</span></div>`).join('') || '<span class="mut">None</span>'}
+        ${A.candidates?.length ? `<details><summary class="mut" style="font-size:13px">Angles the agent weighed</summary><ul style="font-size:13px;padding-left:18px">${A.candidates.map((c) => `<li>${esc(c.level)} · ${esc(c.lens)} (${esc(c.entity)}): fit ${c.fit}, grounding ${c.grounding}${c.kept ? ' ✓' : ''}${c.note ? ' — ' + esc(c.note) : ''}</li>`).join('')}</ul></details>` : ''}
+        ${p.verify && !p.verify.pass ? `<div class="note" style="font-size:13px">${icon('alert', 16, '#FFB547')}<span>The checker still flagged: ${esc(p.verify.blocking_failures.map((f) => f.claim || f.card).join('; '))}</span></div>` : ''}
+      </aside>
+    </div></main>
+  <footer class="footer"><span class="mut">${L.objectives.length} concepts · boss · about 8 minutes</span><button class="btn pri" data-act="play">${icon('play')}Start lesson</button></footer>`;
+}
+
+// ---------------- Lesson player ----------------
+function buildSequence(lesson) {
+  const seq = [{ kind: 'hook' }];
+  lesson.concepts.forEach((c, ci) => {
+    seq.push({ kind: 'teach', ci });
+    (c.practice || []).forEach((_, pi) => seq.push({ kind: 'practice', ci, pi }));
+  });
+  (lesson.boss?.rounds || []).forEach((_, ri) => seq.push({ kind: 'boss', ri }));
+  return seq;
+}
+function startPlay() {
+  const L = T.pipe.lesson;
+  const keep = new Set(T.pipe.lecture.objectives.map((o) => o.id));
+  L.concepts = L.concepts.filter((c, i) => keep.has(c.id) || (!c.id && i < keep.size));
+  T.play = { seq: buildSequence(L), i: 0, sel: null, state: 'ask', hint: 0, xp: 0, showOrig: false };
+  go('lesson');
+}
+function pathHeader(L, P) {
+  const cur = P.seq[P.i] || { kind: 'done' };
+  const nodes = [['play', 'Hook']].concat(L.concepts.slice(0, 3).map((c, i) => [['book', 'target', 'tree'][i], c.name || 'Concept ' + (i + 1)])).concat([['trophy', 'Boss'], ['chest', 'Reward']]);
+  const at = cur.kind === 'hook' ? 0 : cur.kind === 'teach' || cur.kind === 'practice' ? 1 + cur.ci : cur.kind === 'boss' ? nodes.length - 2 : nodes.length - 1;
+  const html = nodes.map(([ic, lab], i) => {
+    const st = i < at ? 'done' : i === at ? 'on' : '';
+    const inner = st === 'done' ? icon('check', 15, '#3BE08A', 3) : icon(ic, 15, st === 'on' ? '#fff' : '#5D6B95');
+    return `${i ? `<li class="seg ${i <= at ? 'done' : ''}" aria-hidden="true"></li>` : ''}<li class="node ${st}"><span class="n ${st}">${inner}</span><span>${esc(lab)}</span></li>`;
+  }).join('');
+  return `<header class="topbar"><button class="btn sec iconbtn" data-act="leave" aria-label="Leave lesson">${icon('x')}</button>
+    <ol class="lpath" aria-label="Lesson skill path">${html}</ol>
+    <span class="chip static goldchip">${icon('bolt', 15, '#FFC940')}${P.xp} XP</span>
+    <button class="chip" data-act="orig">${icon('eye', 15)}Original wording</button>
+    <button class="chip" data-act="flag">${icon('alert', 15, '#FFB547')}Not how it works?</button></header>`;
+}
+function lessonView() {
+  const L = T.pipe.lesson; const P = T.play; const cur = P.seq[P.i];
+  let body = '';
+  const tag = `<span class="chip sm static">${icon('chart', 13, '#7FA6FF')}${esc(L.lens_tag || '')}</span>`;
+  const note = L.illustrative_note ? `<p class="src">${esc(L.illustrative_note)}</p>` : '';
+  const so = L.syllabus_only ? `<span class="chip sm static" style="color:#FFB547;border-color:#6B4E1A">Syllabus only</span>` : '';
+  if (cur.kind === 'hook') {
+    body = `<section class="card pad col glowcard" style="max-width:760px;margin:0 auto;gap:18px"><div class="row" style="justify-content:space-between"><span class="tag">Hook</span><div class="row">${so}${tag}</div></div>
+      <p class="mut" style="font-size:15px">${esc(L.hook.setting || '')}</p><p class="d" style="font-size:26px;line-height:1.3">${esc(L.hook.text)}</p><p class="d" style="font-size:22px;color:#7FA6FF">${esc(L.hook.question)}</p>
+      <button class="btn pri" data-act="next" style="align-self:flex-start">Find out ${icon('arrow')}</button></section>`;
+  } else if (cur.kind === 'teach') {
+    const c = L.concepts[cur.ci]; const t = c.teach;
+    body = `<section class="card pad col glowcard" style="max-width:820px;margin:0 auto;gap:18px">
+      <div class="row" style="justify-content:space-between"><span class="tag blue">Concept ${cur.ci + 1} of ${L.concepts.length}</span><div class="row">${so}${tag}<span class="chip sm static goldchip">${icon('lock', 13, '#FFC940')}Locked · ${esc(c.source_page || '')}</span></div></div>
+      <h1 style="font-size:28px;line-height:1.25">${esc(t.heading)}</h1>
+      ${t.example?.length ? `<div class="grid2">${t.example.map((x) => `<div class="c2 pad-s col" style="gap:4px;${x.best ? 'border-color:#3BE08A' : ''}"><strong style="font-size:14px">${esc(x.label)}</strong><span class="mut" style="font-size:13px">${esc(x.detail)}</span>${x.value ? `<span class="d" style="font-size:26px;color:${x.best ? '#3BE08A' : '#9AA8CF'}">${esc(x.value)}</span>` : ''}</div>`).join('')}</div>` : ''}
+      <p class="mut" style="font-size:15px">${esc(t.body)}</p>${note}
+      ${P.showOrig ? `<div class="c2 pad-s"><span class="tag grey">Original wording · ${esc(c.source_page || '')}</span><p style="font-size:14px;margin-top:6px">${esc(c.original_text || '(not available)')}</p></div>` : ''}
+      <div class="row"><button class="btn sec" data-act="listen">${icon('sound', 17)}Listen</button><button class="btn pri" data-act="next" style="flex:1">Got it ${icon('arrow')}</button></div></section>`;
+  } else if (cur.kind === 'practice' || cur.kind === 'boss') {
+    body = questionView(L, cur, P);
+  }
+  return `${pathHeader(L, P)}<main class="main narrow" style="max-width:900px">${body}</main>`;
+}
+function questionView(L, cur, P) {
+  const isBoss = cur.kind === 'boss';
+  const q = isBoss ? L.boss.rounds[cur.ri] : L.concepts[cur.ci].practice[cur.pi];
+  const c = isBoss ? null : L.concepts[cur.ci];
+  const right = P.state === 'right'; const wrong = P.state === 'wrong' || P.state === 'retry';
+  const opts = q.options.map((o, i) => {
+    const cls = right && i === q.answer ? 'right' : P.sel === i ? 'sel' : '';
+    return `<button class="ans ${cls}" data-act="choose" data-i="${i}" ${right ? 'disabled' : ''} aria-pressed="${P.sel === i}"><span class="key">${'ABCDE'[i]}</span>${esc(o)}</button>`;
+  }).join('');
+  const header = isBoss
+    ? `<div class="row" style="justify-content:space-between"><span class="tag">Boss · ${esc(L.boss.name)} · round ${cur.ri + 1} of ${L.boss.rounds.length}</span><div class="row" aria-label="Rival's lead">${L.boss.rounds.map((_, i) => `<span style="width:40px;height:10px;border-radius:5px;background:${i < cur.ri + (right ? 1 : 0) ? '#2A2410' : '#FFC940'}"></span>`).join('')}</div></div>${cur.ri === 0 ? `<p class="mut">${esc(L.boss.setup)}</p>` : ''}`
+    : `<span class="tag blue">Concept ${cur.ci + 1} · practice</span>`;
+  let fb = '';
+  if (right) fb = `<div class="c2 pad-s row" style="border-color:#3BE08A;flex-wrap:nowrap">${icon('check', 20, '#3BE08A')}<div><strong class="ok">Nice. +${isBoss ? XP.boss : P.retried ? XP.retry : XP.item} XP</strong><p class="mut" style="font-size:14px">${esc(isBoss ? q.explain : q.why_right)}</p></div></div>`;
+  if (wrong) {
+    const rf = isBoss ? { title: 'Try it from another angle', explain: q.explain ? 'Think it through once more.' : '' } : q.reframe || {};
+    const bars = (rf.bars || []).filter((b) => b.segments?.length);
+    const max = Math.max(1, ...bars.map((b) => b.segments.reduce((s, x) => s + (+x.value || 0), 0)));
+    fb = `<section class="reframe col" style="gap:14px;border-radius:16px" aria-live="polite">
+      <div class="row" style="flex-wrap:nowrap"><div class="ibox">${icon('chart', 22, '#7FA6FF')}</div><div><h2>${esc(rf.title || 'Try it from another angle')}</h2><p class="mut" style="font-size:14px">${esc(rf.explain || (c ? c.teach.body : ''))}</p></div></div>
+      ${bars.length ? `<div class="card pad col" style="gap:12px">${bars.map((b) => `<div class="row" style="flex-wrap:nowrap"><span style="width:130px;font-size:14px;font-weight:700">${esc(b.label)}</span><div class="vbar">${b.segments.map((s) => `<div style="flex:${+s.value || 0};background:${s.kind === 'value' ? '#2F6BFF' : s.kind === 'cost' ? '#22305C' : 'transparent'};color:${s.kind === 'cost' ? '#9AA8CF' : '#fff'}">${esc(s.label)}</div>`).join('')}<div style="flex:${max - b.segments.reduce((s, x) => s + (+x.value || 0), 0)}"></div></div></div>`).join('')}</div>` : ''}
+      ${!isBoss ? `<div class="row"><span class="mut" style="font-size:13px;font-weight:600">Hint ladder</span>
+        <button class="chip sm ${P.hint >= 1 ? 'sel' : ''}" data-act="hint" data-h="1">1 · Picture it</button>
+        <button class="chip sm ${P.hint >= 2 ? 'sel' : ''}" data-act="hint" data-h="2">2 · Worked example</button>
+        <button class="chip sm ${P.hint >= 3 ? 'sel' : ''}" data-act="hint" data-h="3">${icon('book', 13)}3 · Your reading</button></div>
+        ${P.hint >= 2 ? `<div class="c2 pad-s" style="font-size:14px"><span class="tag grey">Worked example</span><p>${esc(q.worked_example || '')}</p></div>` : ''}
+        ${P.hint >= 3 ? `<div class="c2 pad-s" style="font-size:14px"><span class="tag grey">Your reading · ${esc(c.source_page || '')}</span><p>${esc(c.original_text || '')}</p></div>` : ''}` : ''}
+    </section>`;
+  }
+  const action = right ? `<button class="btn pri" data-act="next" style="min-width:200px">Continue ${icon('arrow')}</button>`
+    : `<button class="btn ${isBoss ? 'gold' : 'pri'}" data-act="check" style="min-width:200px" ${P.sel == null ? 'disabled' : ''}>${isBoss ? icon('bolt') + 'Strike' : P.state === 'wrong' ? 'Pick again' : 'Check'}</button>`;
+  return `<section class="card pad col" style="gap:18px">${header}<h1 style="font-size:22px;line-height:1.45">${esc(q.prompt)}</h1>
+    <div class="col" role="group" aria-label="Answers">${opts}</div>${L.illustrative_note ? `<p class="src">${esc(L.illustrative_note)}</p>` : ''}
+    ${fb}<div class="row" style="justify-content:flex-end">${action}</div></section>`;
+}
+function onCheck() {
+  const P = T.play; const L = T.pipe.lesson; const cur = P.seq[P.i];
+  const q = cur.kind === 'boss' ? L.boss.rounds[cur.ri] : L.concepts[cur.ci].practice[cur.pi];
+  if (P.sel === q.answer) {
+    const gain = cur.kind === 'boss' ? XP.boss : P.retried ? XP.retry : XP.item;
+    P.xp += gain; P.state = 'right';
+  } else { P.state = 'wrong'; P.retried = true; P.hint = Math.max(P.hint, 1); P.sel = null; }
+  render();
+}
+function onNext() {
+  const P = T.play;
+  P.i++; P.sel = null; P.state = 'ask'; P.hint = 0; P.retried = false; P.showOrig = false;
+  if (P.i >= P.seq.length) return finishLesson();
+  render(); window.scrollTo(0, 0);
+}
+function finishLesson() {
+  const P = T.play; const L = T.pipe.lesson; const n = currentNode();
+  P.xp += XP.clear; S.xp += P.xp; S.cleared[n.id] = true;
+  S.cards.push({ name: L.reward.card_name, code: n.code, lesson: n.title });
+  S.recentAngles.push({ level: T.pipe.angle.level, lens: T.pipe.angle.lens });
+  save(); go('complete');
+}
+
+function completeView() {
+  const L = T.pipe.lesson; const P = T.play; const n = currentNode();
+  const c = courseList().find((x) => x.code === n.code);
+  const nodes = c ? nodesFor(c) : [];
+  const cp = nodes.find((x) => x.type !== 'lesson');
+  const before = cp ? nodes.filter((x) => x.type === 'lesson' && new Date(x.date) <= new Date(cp.date)) : [];
+  const ready = before.filter((x) => S.cleared[x.id]).length;
+  return `<main class="main">
+    <section class="row" style="gap:22px"><div class="dot done" style="width:88px;height:88px;border-width:3px;box-shadow:0 0 40px rgba(59,224,138,.45)">${icon('check', 40, '#3BE08A', 3)}</div>
+      <div class="col" style="gap:6px"><span class="tag green">Skill path cleared</span><h1>${esc(n.title)}</h1><span class="mut">${L.concepts.length} concepts · boss defeated</span></div>
+      <div class="xpburst" style="margin-left:auto">${icon('bolt', 26, '#FFC940')}<span class="d goldt" style="font-size:30px">+${P.xp} XP</span></div></section>
+    <div class="row" style="align-items:stretch;gap:18px">
+      <section class="card pad col" style="flex:1 1 260px"><span class="tag blue">You can now</span>${L.reward.you_can_now.map((y) => `<div style="display:flex;gap:10px;font-size:14px">${icon('check', 16, '#3BE08A')}${esc(y)}</div>`).join('')}</section>
+      <section class="col" style="flex:0 1 200px;align-items:center;gap:10px" aria-label="New card"><div class="lcard"><div><div class="dot" style="width:72px;height:72px;background:#16224A;border:0;box-shadow:0 0 30px rgba(47,107,255,.5)">${icon('chart', 34, '#FFC940')}</div><strong class="d" style="font-size:17px">${esc(L.reward.card_name)}</strong><span class="mut" style="font-size:11px;font-weight:700;letter-spacing:.1em">${esc(n.code)} · #${S.cards.length}</span></div></div><span class="goldt" style="font-size:13px;font-weight:700">New card collected</span></section>
+      <section class="card pad col" style="flex:1 1 260px">${cp ? `<span class="tag" style="color:#FFB547">${esc(cp.title)} · ${fmtDate(new Date(cp.date))}</span>
+        <div class="row" style="gap:6px;flex-wrap:nowrap">${before.map((x) => `<div style="flex:1;height:10px;border-radius:5px;background:${S.cleared[x.id] ? '#3BE08A' : '#22305C'}"></div>`).join('')}</div>
+        <span>${ready} of ${before.length} nodes ready · ${dayWord(daysBetween(today(), new Date(cp.date)))}</span>` : '<span class="mut">No checkpoint coming up in this course.</span>'}</section>
+    </div>
+    <div class="row" style="justify-content:flex-end"><button class="btn sec" data-act="go" data-to="tree">Back to skill tree</button><button class="btn pri" data-act="go" data-to="swap">See it in another world ${icon('arrow')}</button></div>
+  </main>`;
+}
+
+// ---------------- Interest swap ----------------
+function swapView() {
+  const L = T.pipe?.lesson; if (!L) return '<main class="main"><p>Finish a lesson first.</p></main>';
+  const c = L.concepts[0]; const s = T.swap || {};
+  const others = otherInterests();
+  const card = (title, tagc, heading, ex, body, glow) => `<section class="card pad col ${glow ? 'glowcard' : ''}" style="gap:12px"><span class="tag ${tagc}">${esc(title)}</span><strong style="font-size:16px">${esc(heading)}</strong>
+    ${(ex || []).map((x) => `<div class="c2 pad-s" style="font-size:13px"><strong>${esc(x.label)}</strong> <span class="mut">${esc(x.detail)}</span> ${x.value ? `<strong style="color:${x.best ? '#3BE08A' : '#9AA8CF'}">${esc(x.value)}</strong>` : ''}</div>`).join('')}<p class="mut" style="font-size:14px">${esc(body)}</p></section>`;
+  return `<main class="main">
+    <div class="row" style="justify-content:space-between;align-items:flex-end"><div class="col"><span class="tag">Same concept, different world</span><h1>${esc(c.name || 'Concept 1')}, three ways</h1></div>
+    <form class="row" data-form="swap" style="flex-wrap:nowrap">${others.map((p, i) => `<button type="button" class="chip" data-act="swapTo" data-i="${i}">${esc(p[p.length - 1])}</button>`).join('')}
+      <label class="sr" for="swapin">Any interest</label><input id="swapin" class="field" style="min-height:38px;width:180px" placeholder="Any world…"><button class="btn sec sm">Swap</button></form></div>
+    <div class="grid3">
+      ${card('Original · ' + (c.source_page || ''), 'grey', T.pipe.lecture.locked_facts.find((f) => f.concept === c.id)?.text || c.teach.heading, [], c.original_text || '')}
+      ${card(L.lens_tag, 'blue', c.teach.heading, c.teach.example, c.teach.body)}
+      ${s.loading ? `<section class="card pad col" style="align-items:center;justify-content:center"><span class="spin"></span><span class="mut">${esc(s.log || 'Researching…')}</span></section>`
+        : s.card ? card(s.card.lens_tag + ' · new', '', s.card.heading, s.card.example, s.card.body, true)
+        : `<section class="card pad col" style="justify-content:center"><p class="mut">Pick another interest to rebuild this card in that world, with the same locked facts.</p></section>`}
+    </div>
+    ${s.error ? `<div class="note">${icon('alert', 18, '#FFB547')}${esc(s.error)}</div>` : ''}
+    ${s.card ? `<section class="card pad-s row">${icon('lock', 18, '#FFC940')}<strong>Locked course facts are identical in all three</strong>${(s.angle?.fact_sheet || []).map((f) => `<span class="src">${f.source_url ? `<a href="${esc(f.source_url)}" target="_blank" rel="noopener">${esc(f.source_title || 'source')}</a>` : esc(f.source_title || '')}</span>`).join(' ')}</section>` : ''}
+    <div class="row" style="justify-content:flex-end"><button class="btn pri" data-act="go" data-to="tree">Back to skill tree</button></div></main>`;
+}
+function otherInterests() {
+  const used = String((T.pipe?.angle?.interest_path || []).slice(-1)[0] || '').toLowerCase();
+  return S.interests.filter((p) => !p.map((x) => x.toLowerCase()).includes(used));
+}
+async function runSwap(path) {
+  T.swap = { loading: true, log: 'Weighing ' + path.join(' › ') };
+  render();
+  try {
+    const r = await api.swapTeachCard({ node: currentNode(), lecture: T.pipe.lecture, interestPath: path, recent: S.recentAngles.slice(-3), onLog: (m) => { T.swap.log = m; const el = document.querySelector('.spin + .mut'); if (el) el.textContent = m; } });
+    T.swap = { card: r.card, angle: r.angle };
+  } catch (e) { T.swap = { error: e.message }; }
+  render();
+}
+
+// ---------------- Semester run ----------------
+async function runSemester() {
+  const p = T.semester = { started: true, log: [], syl: null, ics: 'run', tree: null };
+  const log = (m) => { p.log.push(m); const el = document.getElementById('log'); if (el) el.textContent = p.log.join('\n'); };
+  const ev = events();
+  log(`Parsed ${ev.length} calendar items`);
+  p.ics = 'done'; render();
+  if (S.syllabi.length) {
+    p.syl = 'run'; render();
+    try {
+      const codes = groupByCourse(ev).map((g) => g.code);
+      const r = await api.readSyllabi(S.syllabi, codes, log);
+      S.courses = r.courses || [];
+      log(`Found ${S.courses.length} courses in syllabi`);
+      p.syl = 'done';
+    } catch (e) { p.syl = 'err'; p.error = 'Syllabi: ' + e.message + ' You can continue with the calendar alone.'; }
+  } else { p.syl = 'done'; log('No syllabi: using the calendar alone'); }
+  p.tree = 'done'; p.done = true; log('Skill trees ready'); save(); render();
+}
+
+// ---------------- Files ----------------
+async function addMaterials(code, files) {
+  let ok = false;
+  for (const f of files) {
+    try { const r = await extractText(f); (S.materials[code] ||= []).push({ name: r.name, text: r.text.slice(0, 200000) }); ok = true; }
+    catch (e) { toast(e.message); }
+  }
+  save(); return ok;
+}
+async function handleFiles(kind, files, code) {
+  if (kind === 'syllabi') {
+    for (const f of files) { try { const r = await extractText(f); S.syllabi.push(r); } catch (e) { toast(e.message); } }
+    save(); render();
+  } else if (kind === 'ics') {
+    const f = files[0]; if (!f) return;
+    S.icsText = await f.text(); S.icsName = f.name; S.sampleCourses = null; T.semester = null;
+    if (!parseICS(S.icsText).length) toast('No events found in that file.');
+    save(); render();
+  } else if (kind === 'matfile') {
+    toast('Reading…'); await addMaterials(code, files); render();
+  }
+}
+
+// ---------------- Settings ----------------
+function settingsModal() {
+  const bg = document.createElement('div'); bg.className = 'modalbg';
+  bg.innerHTML = `<section class="modal" role="dialog" aria-modal="true" aria-labelledby="st">
+    <div class="row" style="justify-content:space-between"><h2 id="st">Settings</h2><button class="btn sec iconbtn" data-close aria-label="Close">${icon('x')}</button></div>
+    <label class="lbl" for="k">Anthropic API key</label><input id="k" class="field" type="password" autocomplete="off" placeholder="sk-ant-…" value="${esc(settings.key)}">
+    <p class="mut" style="font-size:13px">Stored only in this browser and sent only to api.anthropic.com. Use a key with a spending limit, and remove it after the demo on shared machines.</p>
+    <div class="grid2"><div class="col" style="gap:6px"><label class="lbl" for="m1">Main model</label><input id="m1" class="field" value="${esc(settings.model)}"></div>
+      <div class="col" style="gap:6px"><label class="lbl" for="m2">Fast model</label><input id="m2" class="field" value="${esc(settings.fastModel)}"></div></div>
+    <div class="col" style="gap:6px"><label class="lbl" for="td">Demo "today"</label><input id="td" class="field" type="date" value="${esc(S.today)}"></div>
+    <label class="row" style="font-weight:600"><input type="checkbox" id="dm" ${settings.demoMode ? 'checked' : ''} style="width:20px;height:20px"> Demo mode (pre-built lesson, no API calls)</label>
+    <div class="row"><button class="btn pri" data-save>Save</button><button class="btn sec" data-test>Test key</button><span id="tmsg" class="mut" style="font-size:13px"></span></div>
+    <hr style="border:0;border-top:1px solid #22305C;width:100%">
+    <div class="row"><button class="btn sec sm" data-reset>Reset all demo data</button><button class="btn sec sm" data-forget>Remove key</button></div></section>`;
+  document.body.appendChild(bg);
+  const q = (s) => bg.querySelector(s);
+  const apply = () => { settings.key = q('#k').value.trim(); settings.model = q('#m1').value.trim(); settings.fastModel = q('#m2').value.trim(); settings.demoMode = q('#dm').checked; S.today = q('#td').value || S.today; save(); };
+  q('[data-close]').onclick = () => bg.remove();
+  q('[data-save]').onclick = () => { apply(); bg.remove(); render(); toast('Saved'); };
+  q('[data-test]').onclick = async () => { apply(); q('#tmsg').textContent = 'Testing…'; try { await api.testKey(); q('#tmsg').textContent = 'Key works.'; } catch (e) { q('#tmsg').textContent = e.message; } };
+  q('[data-reset]').onclick = () => { if (confirm('Clear all semester data, interests and progress in this browser?')) { const k = settings.key; localStorage.removeItem('lumo.state'); settings.key = k; S = blank(); T = {}; bg.remove(); render(); } };
+  q('[data-forget]').onclick = () => { settings.key = ''; q('#k').value = ''; toast('Key removed'); };
+}
+
+// ---------------- Events ----------------
+$app.addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-act]'); if (!b) return;
+  const a = b.dataset.act; const d = b.dataset;
+  if (a === 'home') return go('landing');
+  if (a === 'settings') return settingsModal();
+  if (a === 'start') return go('syllabi');
+  if (a === 'demo') { settings.demoMode = true; if (!S.icsText) await loadSample(); if (!S.interests.length) S.interests = [['Gaming', 'PC', 'Shooters', 'Looter shooters', 'Destiny 2'], ['Sports', 'Basketball', 'NBA']]; S.selectedCourse = 'TECHIE 5310'; return go('tree'); }
+  if (a === 'go') { if (d.to === 'reading') T.semester = null; return go(d.to); }
+  if (a === 'rmSyl') { S.syllabi.splice(+d.i, 1); save(); return render(); }
+  if (a === 'sampleIcs') { await loadSample(); return render(); }
+  if (a === 'minutes') { S.minutes = +d.m; save(); return render(); }
+  if (a === 'rmMat') { S.materials[d.code].splice(+d.i, 1); save(); return render(); }
+  if (a === 'pasteMat') return pasteModal(d.code);
+  if (a === 'pick') return pickInterest(+d.level, d.opt);
+  if (a === 'saveInterest') { const p = T.drill.path; if (p.length && S.interests.length < 3) S.interests.push(p); T.drill = null; save(); return render(); }
+  if (a === 'clearDrill') { T.drill = null; return render(); }
+  if (a === 'rmInterest') { S.interests.splice(+d.i, 1); save(); return render(); }
+  if (a === 'tone') { S.tone = d.t; save(); return render(); }
+  if (a === 'fmt') { S.formats = S.formats.includes(d.t) ? S.formats.filter((x) => x !== d.t) : [...S.formats, d.t]; save(); return render(); }
+  if (a === 'course') { S.selectedCourse = d.code; S.selectedNode = null; save(); return render(); }
+  if (a === 'node') { S.selectedNode = d.id; save(); return render(); }
+  if (a === 'startLesson') return startLesson(d.id);
+  if (a === 'retryPipe') { T.pipe.started = false; T.pipe.steps = {}; T.pipe.log = []; T.pipe.error = null; return render(); }
+  if (a === 'rmObj') { T.pipe.lecture.objectives.splice(+d.i, 1); return render(); }
+  if (a === 'play') return startPlay();
+  if (a === 'next') return onNext();
+  if (a === 'choose') { T.play.sel = +d.i; if (T.play.state === 'wrong') T.play.state = 'retry'; return render(); }
+  if (a === 'check') return onCheck();
+  if (a === 'hint') { T.play.hint = Math.max(T.play.hint, +d.h); return render(); }
+  if (a === 'orig') { T.play.showOrig = !T.play.showOrig; const cur = T.play.seq[T.play.i]; if (cur.kind !== 'teach') toast('Original wording shows on teach cards.'); return render(); }
+  if (a === 'flag') { S.flags.push({ at: new Date().toISOString(), node: T.nodeId, angle: T.pipe?.angle?.level, step: T.play?.i }); save(); return toast('Thanks. Lumo will re-check the facts on this card.'); }
+  if (a === 'listen') { const c = T.pipe.lesson.concepts[T.play.seq[T.play.i].ci]; try { speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance(`${c.teach.heading}. ${c.teach.body}`)); } catch { toast('Listening is not supported in this browser.'); } return; }
+  if (a === 'leave') { if (confirm('Leave the lesson? Your place in the semester is saved.')) go('tree'); return; }
+  if (a === 'swapTo') return runSwap(otherInterests()[+d.i]);
+});
+$app.addEventListener('change', (e) => {
+  const el = e.target; if (!el.dataset.in) return;
+  handleFiles(el.dataset.in, el.files, el.dataset.code);
+});
+$app.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const f = e.target.dataset.form;
+  if (f === 'interest') { const v = e.target.querySelector('input').value.trim(); if (v) startDrill(v); }
+  if (f === 'other') { const v = e.target.querySelector('input').value.trim(); if (v) pickInterest(T.drill.path.length, v); }
+  if (f === 'swap') { const v = e.target.querySelector('input').value.trim(); if (v) runSwap([v]); }
+});
+for (const ev of ['dragover', 'dragleave', 'drop']) {
+  $app.addEventListener(ev, (e) => {
+    const z = e.target.closest('[data-drop]'); if (!z) return;
+    e.preventDefault();
+    z.classList.toggle('over', ev === 'dragover');
+    if (ev === 'drop') handleFiles(z.dataset.drop, e.dataTransfer.files);
+  });
+}
+
+async function startDrill(text) {
+  T.drill = { path: [text], labels: ['You typed'], options: [[text]], loading: true };
+  render(); await fetchNext();
+}
+async function pickInterest(levelIdx, opt) {
+  const d = T.drill;
+  if (levelIdx < d.path.length) { d.path = d.path.slice(0, levelIdx); d.labels = d.labels.slice(0, levelIdx + 1); d.options = d.options.slice(0, levelIdx + 1); }
+  else { d.labels.push(d.next?.label || ''); d.options.push(d.next?.options || [opt]); }
+  if (d.options[levelIdx] && !d.options[levelIdx].includes(opt)) d.options[levelIdx] = [...d.options[levelIdx], opt];
+  d.path.push(opt); d.next = null; d.loading = true; render(); await fetchNext();
+}
+async function fetchNext() {
+  const d = T.drill;
+  try {
+    const r = await api.suggestInterests(d.path);
+    if (r.declined) { d.declined = r.decline_message || 'Lumo can\'t use that one. Try another interest.'; d.path.pop(); }
+    else {
+      if (r.parents?.length && d.path.length === 1) { d.path = [...r.parents, ...d.path]; d.labels = [...r.parents.map(() => 'Inferred'), ...d.labels]; d.options = [...r.parents.map((p) => [p]), ...d.options]; }
+      d.next = r.is_leaf || !r.options?.length ? null : { label: r.label, options: r.options };
+    }
+  } catch (e) { toast(e.message); d.next = null; }
+  d.loading = false; render();
+}
+function pasteModal(code) {
+  const bg = document.createElement('div'); bg.className = 'modalbg';
+  bg.innerHTML = `<section class="modal" role="dialog" aria-modal="true" aria-labelledby="pt"><h2 id="pt">Paste notes for ${esc(code)}</h2>
+    <label class="lbl" for="pn">Name</label><input id="pn" class="field" value="Pasted notes">
+    <label class="lbl" for="px">Text</label><textarea id="px" class="field" style="min-height:220px"></textarea>
+    <div class="row"><button class="btn pri" data-ok>Add</button><button class="btn sec" data-close>Cancel</button></div></section>`;
+  document.body.appendChild(bg);
+  bg.querySelector('[data-close]').onclick = () => bg.remove();
+  bg.querySelector('[data-ok]').onclick = () => { const t = bg.querySelector('#px').value.trim(); if (t) { (S.materials[code] ||= []).push({ name: bg.querySelector('#pn').value || 'Pasted notes', text: t }); save(); } bg.remove(); render(); };
+}
+async function loadSample() {
+  const [ics, courses] = await Promise.all([fetch('data/sample-fall-2026.ics').then((r) => r.text()), fetch('data/sample-courses.json').then((r) => r.json())]);
+  S.icsText = ics; S.icsName = 'sample-fall-2026.ics'; S.sampleCourses = courses; T.semester = null; save();
+}
+
+render();
