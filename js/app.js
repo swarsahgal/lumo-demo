@@ -11,7 +11,7 @@ const XP = { item: 10, retry: 5, boss: 20, clear: 20 };
 const blank = () => ({
   view: 'landing', today: '2026-08-19', syllabi: [], icsText: '', icsName: '', sampleCourses: null,
   courses: [], minutes: 20, materials: {}, interests: [], tone: 'Hype', formats: ['Read', 'Hands-on'],
-  xp: 0, cleared: {}, cards: [], recentAngles: [], flags: [], selectedCourse: null, selectedNode: null,
+  courseTitles: {}, xp: 0, cleared: {}, cards: [], recentAngles: [], flags: [], selectedCourse: null, selectedNode: null,
 });
 let S = load();
 let T = {}; // transient (not saved): drill-down, pipeline, lesson play state
@@ -29,12 +29,21 @@ const events = () => (S.icsText ? parseICS(S.icsText) : []);
 function courseList() {
   const groups = groupByCourse(events().filter((e) => e.date.getFullYear() >= today().getFullYear() - 0));
   return groups.map((g) => {
-    const meta = S.courses.find((c) => norm(c.code) === norm(g.code)) || (S.sampleCourses || {})[g.code] || {};
+    const meta = S.courses.find((c) => sameCourse(c.code, g.code)) || (S.sampleCourses || {})[g.code] || {};
     const upcoming = g.events.filter((e) => e.date >= startOfDay(today()));
-    return { code: g.code, title: meta.title || '', topics: meta.topics || [], events: g.events, upcoming, next: upcoming[0] };
+    const fromSyllabus = S.courses.some((c) => sameCourse(c.code, g.code));
+    return { code: g.code, title: (S.courseTitles || {})[g.code] || meta.title || '', topics: meta.topics || [], hasSyllabus: fromSyllabus, events: g.events, upcoming, next: upcoming[0] };
   }).sort((a, b) => (a.next?.date || 9e15) - (b.next?.date || 9e15));
 }
 const norm = (c) => String(c || '').replace(/\s+/g, '').toUpperCase();
+// Match "TECHIE 5310", "TECHIE5310", "TECHIE 5310 / 5795" or a bare "5310" to the same course.
+function sameCourse(a, b) {
+  const A = norm(a), B = norm(b);
+  if (!A || !B) return false;
+  if (A === B || A.includes(B) || B.includes(A)) return true;
+  const na = A.match(/\d{4}/g) || [], nb = B.match(/\d{4}/g) || [];
+  return na.some((x) => nb.includes(x));
+}
 const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 
 // ---------------- Render ----------------
@@ -111,9 +120,12 @@ const VIEWS = {
   confirm() {
     const cl = courseList();
     return `${setupHeader(3)}<main class="main">
-      <div class="col"><span class="tag">Step 3 of 5</span><h1>Your semester, as a map</h1><p class="mut">Today in this demo: ${fmtDate(today())}. Fix anything that looks off.</p></div>
-      <div class="grid2">${cl.map((c) => `<div class="c2 pad-s col" style="gap:4px"><div class="row" style="justify-content:space-between"><strong>${esc(c.code)}</strong>${icon('tree', 18, '#5B8CFF')}</div>
-        <span class="mut" style="font-size:13px">${esc(c.title || 'Title from syllabus not found')} · ${c.events.length} deadlines${c.topics.length ? ` · ${c.topics.length} topics` : ''}</span>
+      <div class="col"><span class="tag">Step 3 of 5</span><h1>Your semester, as a map</h1><p class="mut">Today in this demo: ${fmtDate(today())}. Course names come from your syllabi; edit any that are missing or wrong.</p></div>
+      <div class="grid2">${cl.map((c) => `<div class="c2 pad-s col" style="gap:6px"><div class="row" style="justify-content:space-between"><strong>${esc(c.code)}</strong>
+          ${c.hasSyllabus ? `<span class="ok" style="font-size:12px;font-weight:700">${icon('check', 13)} Syllabus</span>` : `<button class="chip sm" data-act="go" data-to="syllabi" style="color:#FFB547;border-color:#6B4E1A">${icon('upload', 13, '#FFB547')}No syllabus · add</button>`}</div>
+        <label class="sr" for="ct-${esc(c.code)}">Course name for ${esc(c.code)}</label>
+        <input id="ct-${esc(c.code)}" class="field" style="min-height:38px;font-size:14px" data-in="ctitle" data-code="${esc(c.code)}" value="${esc(c.title)}" placeholder="Add the course name">
+        <span class="mut" style="font-size:13px">${c.events.length} deadlines${c.topics.length ? ` · ${c.topics.length} topics from syllabus` : ''}</span>
         ${c.next ? `<span style="font-size:13px;font-weight:600;color:#FFB547">Next: ${esc(c.next.title)} · ${fmtDate(c.next.date)}</span>` : '<span class="mut" style="font-size:13px">Nothing upcoming</span>'}</div>`).join('')}</div>
       <section class="card pad col"><strong>Time you can give most days</strong>
         <div class="row" role="radiogroup" aria-label="Minutes per day">${[10, 20, 30].map((m) => `<button class="chip ${S.minutes === m ? 'sel' : ''}" role="radio" aria-checked="${S.minutes === m}" data-act="minutes" data-m="${m}">${m} min</button>`).join('')}</div>
@@ -543,14 +555,23 @@ async function runSemester() {
   const ev = events();
   log(`Parsed ${ev.length} calendar items`);
   p.ics = 'done'; render();
-  if (S.syllabi.length) {
+  if (S.syllabi.length && settings.demoMode) {
+    p.syl = 'err';
+    p.error = 'Demo mode is on, so the agent did not read your syllabi. Turn demo mode off in Settings (with your API key added), then go Back and Continue to read them.';
+    log('Demo mode: syllabi skipped');
+  } else if (S.syllabi.length) {
     p.syl = 'run'; render();
     try {
       const codes = groupByCourse(ev).map((g) => g.code);
       const r = await api.readSyllabi(S.syllabi, codes, log);
       S.courses = r.courses || [];
-      log(`Found ${S.courses.length} courses in syllabi`);
-      p.syl = 'done';
+      const matched = codes.filter((c) => S.courses.some((x) => sameCourse(x.code, c)));
+      log(`Found ${S.courses.length} course(s) in syllabi: ${S.courses.map((x) => x.code + (x.title ? ' (' + x.title + ')' : '')).join(', ') || 'none'}`);
+      log(`Matched to Canvas: ${matched.join(', ') || 'none'}`);
+      const unmatched = S.courses.filter((x) => !codes.some((c) => sameCourse(x.code, c)));
+      if (unmatched.length) log(`Not matched to any Canvas course: ${unmatched.map((x) => x.code).join(', ')}`);
+      p.syl = S.courses.length ? 'done' : 'err';
+      if (!S.courses.length) p.error = 'The agent could not find course details in those files. You can add course names on the next screen.';
     } catch (e) { p.syl = 'err'; p.error = 'Syllabi: ' + e.message + ' You can continue with the calendar alone.'; }
   } else { p.syl = 'done'; log('No syllabi: using the calendar alone'); }
   p.tree = 'done'; p.done = true; log('Skill trees ready'); save(); render();
@@ -641,6 +662,7 @@ $app.addEventListener('click', async (e) => {
 });
 $app.addEventListener('change', (e) => {
   const el = e.target; if (!el.dataset.in) return;
+  if (el.dataset.in === 'ctitle') { (S.courseTitles ||= {})[el.dataset.code] = el.value.trim(); save(); return; }
   handleFiles(el.dataset.in, el.files, el.dataset.code);
 });
 $app.addEventListener('submit', (e) => {

@@ -50,7 +50,7 @@ export function setupHeader(n) {
     return `<li><span class="dot ${cls}">${dot}</span><span style="color:${k <= n ? '#EEF2FF' : ''}">${nm}</span>${ln}</li>`;
   }).join('');
   return `<header class="topbar">${LOGO}<ol class="steps" aria-label="Setup progress">${items}</ol>
-    <button class="btn sec sm" data-act="settings">${icon('gear', 15)}Settings</button></header>`;
+    <div class="row">${localStorage.getItem('lumo.demo') === '1' ? '<button class="chip sm goldchip" data-act="settings" title="Demo mode uses pre-built data and skips the agent">Demo mode on</button>' : ''}<button class="btn sec sm" data-act="settings">${icon('gear', 15)}Settings</button></div></header>`;
 }
 
 export function toast(msg) {

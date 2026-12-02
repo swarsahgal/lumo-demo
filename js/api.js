@@ -114,7 +114,7 @@ export async function readSyllabi(syllabi, courseCodes, onLog) {
   const user = `Course codes found in the Canvas calendar: ${JSON.stringify(courseCodes)}.
 Syllabi:\n${docs}
 Return JSON only:
-{"courses": [{"code": "e.g. TECHIE 5310 (match a Canvas code where possible)", "title": "course title", "topics": [{"week": "1", "title": "topic", "page": "p. 2"}], "assessments": [{"name": "", "date": "", "weight": "", "page": ""}]}]}
+{"courses": [{"code": "use the matching Canvas code from the list above exactly when the subject and number match, even if the syllabus writes it differently", "title": "course title", "topics": [{"week": "1", "title": "topic", "page": "p. 2"}], "assessments": [{"name": "", "date": "", "weight": "", "page": ""}]}]}
 Use only what the syllabi say. Leave unknown fields empty.`;
   return ask('Reading syllabi', { system, user, maxTokens: 8000 });
 }
