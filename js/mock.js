@@ -1,6 +1,20 @@
 // Demo mode: canned agent output so the demo runs with no key or network (stage backup).
 // The pre-built lesson is TECHIE 5310 Strategy (1) through Destiny 2 · the business.
+import { premade, reviewLesson, LIBRARY, DEMO_INTERESTS } from './demo-data.js?v=202612030325';
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// NBAY 5975 (Advanced Strategic Analysis) has a pre-made gaming lesson for every session, and
+// reviews mix them. Other courses fall back to the single canned lesson below.
+const isDemoCourse = (node) => /5975|5795/.test(String(node?.code || ''));
+const cache = new Map();
+function premadeFor(node) {
+  if (!isDemoCourse(node)) return null;
+  const key = node.kind === 'review' ? `r:${node.id}` : `s:${node.sessionNo}`;
+  if (!cache.has(key)) cache.set(key, node.kind === 'review' ? reviewLesson((node.covers || []).map((c) => c.sessionNo).filter(Boolean), node.title)
+    : premade(node.sessionNo) || reviewLesson(null, node.title));
+  return cache.get(key);
+}
+const log = async (onLog, msg, ms = 450) => { onLog?.(msg); await wait(ms); };
 
 const TREE = {
   gaming: { label: 'Which platform?', options: ['Console', 'PC', 'Mobile', 'Tabletop'] },
@@ -39,7 +53,13 @@ const LECTURE = {
   ],
 };
 
-export async function readLecture() { await wait(1200); return structuredClone(LECTURE); }
+export async function readLecture(node, onLog) {
+  const p = premadeFor(node);
+  if (!p) { await wait(1200); return structuredClone(LECTURE); }
+  for (const r of p.reads) await log(onLog, `Reading ${r}`);
+  await log(onLog, `Pulled ${p.lecture.objectives.length} concepts, each locked to its source`, 300);
+  return structuredClone(p.lecture);
+}
 
 const DESTINY = {
   interest_path: ['Gaming', 'PC', 'Shooters', 'Looter shooters', 'Destiny 2'],
@@ -65,7 +85,17 @@ const NBA = {
   avoid: ['Specific contract or revenue figures without a source'],
 };
 
-export async function chooseAngle(force) {
+export async function chooseAngle(force, node, onLog) {
+  const p = !force && premadeFor(node);
+  if (p) {
+    const A = p.angle;
+    await log(onLog, `Weighing every level of your interests: ${DEMO_INTERESTS.map((x) => x[x.length - 1]).join(', ')}`);
+    await log(onLog, `Searching your Business of Gaming library (${LIBRARY.length} cases and articles)`, 600);
+    for (const c of A.candidates) await log(onLog, `${c.kept ? 'Kept' : 'Weighed'}: ${c.level} · ${c.lens}${c.note ? ` (${c.note})` : ''}`, 300);
+    for (const src of [...new Set(A.fact_sheet.map((f) => f.source_title.replace(/, pp?\. .*$/, '')))]) await log(onLog, `Reading ${src}`, 350);
+    await log(onLog, `${A.fact_sheet.length} sourced facts for the lesson`, 200);
+    return structuredClone(A);
+  }
   await wait(1800);
   if (force && /nba|basketball|sport/i.test(force.join(' '))) return structuredClone(NBA);
   return structuredClone(DESTINY);
@@ -114,7 +144,12 @@ const LESSON = {
   reward: { card_name: 'The Value Gap', you_can_now: ['Define value created as willingness to pay minus cost', 'Explain competitive advantage as creating more value than rivals', 'Compare raising willingness to pay with lowering cost'] },
 };
 
-export async function lesson() { await wait(1500); return structuredClone(LESSON); }
+export async function lesson(angle, node, onLog) {
+  const p = premadeFor(node);
+  if (!p) { await wait(1500); return structuredClone(LESSON); }
+  await log(onLog, 'Writing your skill path: hook, 3 concepts, boss', 900);
+  return structuredClone(p.lesson);
+}
 
 // Demo grading: a learning counts when the answer uses its key words (the live app asks the model).
 export async function grade(round, answer) {

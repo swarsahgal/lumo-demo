@@ -174,3 +174,9 @@ details summary{cursor:pointer}
 .inscourse.on{border:2px solid var(--blue2);box-shadow:0 0 0 4px rgba(47,107,255,.14)}
 .insreasons{margin:0;padding-left:18px;font-size:13px;color:var(--mut);display:flex;flex-direction:column;gap:2px}
 .insrow{display:flex;align-items:center;gap:14px;padding:12px 14px;border-radius:14px;background:var(--s2);border:1px solid #2A3A6E}
+
+/* Demo navigation bar (demo mode only) */
+.demobar{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:40;display:flex;align-items:center;gap:12px;padding:10px 12px 10px 16px;border-radius:999px;background:rgba(11,17,40,.94);border:1px solid #2A3A6E;box-shadow:0 10px 40px rgba(0,0,0,.45),0 0 24px rgba(47,107,255,.18);backdrop-filter:blur(8px)}
+.demobar .btn{min-height:44px}
+.demobar .btn.pri{min-width:150px}
+.flip{display:inline-flex;transform:scaleX(-1)}

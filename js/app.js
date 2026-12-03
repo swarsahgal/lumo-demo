@@ -1,8 +1,9 @@
-import { esc, icon, LOGO, setupHeader, toast } from './ui.js?v=202612030249';
-import { parseICS, groupByCourse, daysBetween, fmtDate, classify } from './ics.js?v=202612030249';
-import { extractText, markParts } from './files.js?v=202612030249';
-import * as api from './api.js?v=202612030249';
-import { settings } from './api.js?v=202612030249';
+import { esc, icon, LOGO, setupHeader, toast } from './ui.js?v=202612030325';
+import { parseICS, groupByCourse, daysBetween, fmtDate, classify } from './ics.js?v=202612030325';
+import { extractText, markParts } from './files.js?v=202612030325';
+import * as api from './api.js?v=202612030325';
+import { settings } from './api.js?v=202612030325';
+import { DEMO_CODE, DEMO_TITLE, DEMO_TODAY, DEMO_INTERESTS, DEMO_META, DEMO_SYLLABUS, DEMO_FILES } from './demo-data.js?v=202612030325';
 
 const $app = document.getElementById('app');
 const VERSION = new URL(import.meta.url).searchParams.get('v') || 'dev';
@@ -1067,8 +1068,49 @@ function lessonView() {
   } else if (cur.kind === 'explain') {
     body = explainView(L, P);
   }
-  return `${pathHeader(L, P)}<main class="main narrow" style="max-width:900px">${body}</main>`;
+  return `${pathHeader(L, P)}<main class="main narrow" style="max-width:900px${settings.demoMode ? ';padding-bottom:110px' : ''}">${body}</main>${settings.demoMode ? demoBar(P) : ''}`;
 }
+// ---- Demo navigation: Continue fills in the right answer (or the strong explain-it answer) and
+// checks it; the next Continue moves on. Back steps to the previous card. Arrow keys work too.
+function demoBar(P) {
+  const cur = P.seq[P.i]; const answered = P.state === 'right' || (cur.kind === 'explain' && P.grade && (P.earned || []).length === T.pipe.lesson.boss.explain_round.points.length);
+  const label = (cur.kind === 'practice' || cur.kind === 'boss' || cur.kind === 'explain') && !answered ? 'Answer it' : P.i === P.seq.length - 1 ? 'Finish' : 'Continue';
+  return `<nav class="demobar" aria-label="Demo navigation"><span class="tag grey">Demo</span>
+    <button class="btn sec" data-act="demoBack"><span class="flip">${icon('arrow', 16)}</span>Back</button>
+    <span class="mut" style="font-size:13px">${P.i + 1} / ${P.seq.length}</span>
+    <button class="btn pri" data-act="demoNext" ${P.grading ? 'disabled' : ''}>${label} ${icon('arrow')}</button></nav>`;
+}
+function demoNext() {
+  const P = T.play; if (!P || P.grading) return;
+  const L = T.pipe.lesson; const cur = P.seq[P.i];
+  if (cur.kind === 'practice' || cur.kind === 'boss') {
+    if (P.state === 'right') return onNext();
+    P.sel = (cur.kind === 'boss' ? L.boss.rounds[cur.ri] : L.concepts[cur.ci].practice[cur.pi]).answer;
+    return onCheck();
+  }
+  if (cur.kind === 'explain') {
+    const R = L.boss.explain_round;
+    if ((P.earned || []).length >= R.points.length) return onNext();
+    P.text = R.model_answer; P.grade = null;
+    const el = document.getElementById('explainText'); if (el) { el.readOnly = false; el.value = P.text; }
+    return submitExplanation();
+  }
+  onNext();
+}
+function demoBack() {
+  const P = T.play; if (!P || P.grading) return;
+  stopDictation();
+  if (P.i === 0) return go('concept');
+  P.i--; P.sel = null; P.state = 'ask'; P.hint = 0; P.retried = false; P.showOrig = false; P.text = ''; P.grade = null; P.earned = []; P.tries = 0;
+  T.pipe.play = { i: P.i, xp: P.xp }; save();
+  render(); window.scrollTo(0, 0);
+}
+document.addEventListener('keydown', (e) => {
+  if (!settings.demoMode || S.view !== 'lesson' || !T.play || e.altKey || e.ctrlKey || e.metaKey) return;
+  if (e.target.closest?.('textarea, input, select, [contenteditable]')) return;
+  if (e.key === 'ArrowRight') { e.preventDefault(); demoNext(); }
+  else if (e.key === 'ArrowLeft') { e.preventDefault(); demoBack(); }
+});
 function questionView(L, cur, P) {
   const isBoss = cur.kind === 'boss';
   const q = isBoss ? L.boss.rounds[cur.ri] : L.concepts[cur.ci].practice[cur.pi];
@@ -1286,9 +1328,17 @@ async function runSemester() {
   const withSyl = cl.filter((c) => (S.syllabi[c.code] || []).length);
   if (!withSyl.length) { p.syl = 'done'; p.nSyl = 'none added'; log('No syllabi: using the calendar alone'); }
   else if (settings.demoMode) {
-    p.syl = 'err';
-    p.error = 'Demo mode is on, so the agent did not read your syllabi. Turn demo mode off in Settings (with your API key added), then go Back and Continue to read them.';
-    log('Demo mode: syllabi skipped');
+    p.syl = 'run'; render();
+    let ok = 0;
+    for (const c of withSyl) {
+      const prev = S.courses.find((x) => sameCourse(x.code, c.code));
+      if (prev && prev.sig === sigOf(S.syllabi[c.code])) {
+        await new Promise((r) => setTimeout(r, 500));
+        log(`Read the ${c.code} syllabus: ${prev.title || ''} · ${sessionsOf(prev).length} sessions · ${(prev.assessments || []).length} graded items (preloaded for the demo)`);
+        ok++; p.nSyl = `${ok} of ${withSyl.length}`; render();
+      } else log(`${c.code}: demo mode can't read a new syllabus. Turn demo mode off in Settings to read it live.`);
+    }
+    p.syl = 'done';
   } else {
     p.syl = 'run'; render();
     let ok = 0; const failed = [];
@@ -1375,7 +1425,7 @@ function settingsModal() {
     <div class="grid2"><div class="col" style="gap:6px"><label class="lbl" for="m1">Main model</label><input id="m1" class="field" value="${esc(settings.model)}"></div>
       <div class="col" style="gap:6px"><label class="lbl" for="m2">Fast model</label><input id="m2" class="field" value="${esc(settings.fastModel)}"></div></div>
     <div class="col" style="gap:6px"><label class="lbl" for="td">Demo "today"</label><input id="td" class="field" type="date" value="${esc(S.today)}"></div>
-    <label class="row" style="font-weight:600"><input type="checkbox" id="dm" ${settings.demoMode ? 'checked' : ''} style="width:20px;height:20px"> Demo mode (pre-built lesson, no API calls)</label>
+    <label class="row" style="font-weight:600"><input type="checkbox" id="dm" ${settings.demoMode ? 'checked' : ''} style="width:20px;height:20px"> Demo mode (Advanced Strategic Analysis preloaded, pre-built gaming lessons, no API calls)</label>
     <div class="row"><button class="btn pri" data-save>Save</button><button class="btn sec" data-test>Test key</button><span id="tmsg" class="mut" style="font-size:13px"></span></div>
     <hr style="border:0;border-top:1px solid #22305C;width:100%">
     <div class="row" style="justify-content:space-between"><span class="lbl">API usage by step</span><button class="btn sec sm" data-resetusage>Reset usage</button></div>
@@ -1385,7 +1435,7 @@ function settingsModal() {
     <p class="src">Version ${esc(VERSION)} · Reset clears your semester, syllabi, materials, interests and progress in this browser. Your key stays.</p></section>`;
   document.body.appendChild(bg);
   const q = (s) => bg.querySelector(s);
-  const apply = () => { settings.key = q('#k').value.trim(); settings.model = q('#m1').value.trim(); settings.fastModel = q('#m2').value.trim(); settings.demoMode = q('#dm').checked; S.today = q('#td').value || S.today; save(); };
+  const apply = () => { settings.key = q('#k').value.trim(); settings.model = q('#m1').value.trim(); settings.fastModel = q('#m2').value.trim(); const was = settings.demoMode; settings.demoMode = q('#dm').checked; S.today = q('#td').value || S.today; if (was && !settings.demoMode && S.demo) { leaveDemo(); return; } save(); };
   q('[data-close]').onclick = () => bg.remove();
   q('[data-save]').onclick = () => { apply(); bg.remove(); render(); toast('Saved'); };
   q('[data-test]').onclick = async () => { apply(); q('#tmsg').textContent = 'Testing…'; try { await api.testKey(); q('#tmsg').textContent = 'Key works.'; } catch (e) { q('#tmsg').textContent = e.message; } };
@@ -1401,7 +1451,9 @@ $app.addEventListener('click', async (e) => {
   if (a === 'home') return go('landing');
   if (a === 'settings') return settingsModal();
   if (a === 'start') return go('canvas');
-  if (a === 'demo') { settings.demoMode = true; if (!S.icsText) await loadSample(); if (!S.interests.length) S.interests = [['Gaming', 'PC', 'Shooters', 'Looter shooters', 'Destiny 2'], ['Sports', 'Basketball', 'NBA']]; S.selectedCourse = 'TECHIE 5310'; return go('tree'); }
+  if (a === 'demo') return startDemo();
+  if (a === 'demoNext') return demoNext();
+  if (a === 'demoBack') return demoBack();
   if (a === 'go') { if (d.to === 'reading') T.semester = null; return go(d.to); }
   if (a === 'rmSyl') { (S.syllabi[d.code] || []).splice(+d.i, 1); S.courses = S.courses.filter((x) => x.code !== d.code); T.semester = null; save(); return render(); }
   if (a === 'sampleIcs') { await loadSample(); return render(); }
@@ -1504,6 +1556,31 @@ function pasteModal(code) {
   document.body.appendChild(bg);
   bg.querySelector('[data-close]').onclick = () => bg.remove();
   bg.querySelector('[data-ok]').onclick = () => { const t = bg.querySelector('#px').value.trim(); if (t) { const f = { name: bg.querySelector('#pn').value || 'Pasted notes', text: markParts(t) }; setNodes(f, guessLessons(code, f)); (S.materials[code] ||= []).push(f); save(); } bg.remove(); render(); };
+}
+// Demo mode: a fresh semester with Advanced Strategic Analysis preloaded (syllabus read, course
+// files attached to their sessions, gaming interests set). Your own semester is set aside and
+// comes back when demo mode is turned off in Settings.
+async function startDemo() {
+  settings.demoMode = true;
+  if (!S.demo && (S.icsText || S.courses.length || Object.keys(S.lessons || {}).length)) localStorage.setItem('lumo.livebackup', JSON.stringify(S));
+  const [ics, courses] = await Promise.all([fetch('data/sample-fall-2026.ics').then((r) => r.text()), fetch('data/sample-courses.json').then((r) => r.json())]);
+  S = { ...blank(), demo: true, icsText: ics, icsName: 'lumo-demo-fall-2026.ics', sampleCourses: courses, today: DEMO_TODAY, interests: structuredClone(DEMO_INTERESTS),
+    syllabi: { [DEMO_CODE]: [{ ...DEMO_SYLLABUS }] }, courseTitles: { [DEMO_CODE]: DEMO_TITLE }, selectedCourse: DEMO_CODE };
+  S.courses = [{ code: DEMO_CODE, sig: sigOf(S.syllabi[DEMO_CODE]), v: SYLLABUS_V, ...structuredClone(DEMO_META) }];
+  T = {};
+  const c = courseList().find((x) => sameCourse(x.code, DEMO_CODE));
+  const bySession = new Map([...(c?.events || []), ...(c?.extras || [])].filter((e) => e.session && e.sessionNo).map((e) => [e.sessionNo, e.uid]));
+  S.materials[c?.code || DEMO_CODE] = DEMO_FILES.map((f) => ({ name: f.name, text: f.text, nodes: f.sessions.map((n) => bySession.get(String(n))).filter(Boolean), pagesV: PAGEMAP_V }));
+  if (c) S.selectedCourse = c.code;
+  save(); go('tree');
+}
+function leaveDemo() {
+  const b = localStorage.getItem('lumo.livebackup');
+  if (!S.demo) return;
+  T = {};
+  if (b) { try { S = { ...blank(), ...JSON.parse(b) }; } catch { S = blank(); } localStorage.removeItem('lumo.livebackup'); toast('Demo closed. Your own semester is back.'); }
+  else { S = blank(); toast('Demo closed.'); }
+  save();
 }
 async function loadSample() {
   const [ics, courses] = await Promise.all([fetch('data/sample-fall-2026.ics').then((r) => r.text()), fetch('data/sample-courses.json').then((r) => r.json())]);

@@ -1,6 +1,6 @@
 // Claude API client and the Lumo lesson pipeline.
 // Calls go straight from the browser with the student's own key (demo only).
-import * as mock from './mock.js?v=202612030249';
+import * as mock from './mock.js?v=202612030325';
 
 const API = 'https://api.anthropic.com/v1/messages';
 const ruleCache = {};
@@ -278,7 +278,7 @@ Set whole_course to true, with empty covers, if the file is a general course doc
 
 // ---------- Lesson pipeline ----------
 export async function readLecture({ node, material, onLog, skipCoverage }) {
-  if (settings.demoMode) return mock.readLecture(node);
+  if (settings.demoMode) return mock.readLecture(node, onLog);
   const system = await rules('00-core', 'course-materials', 'fidelity');
   onLog?.('Reading the material');
   const user = `Lesson node: "${node.title}" in ${node.code}.${syllabusNote(node)}
@@ -294,7 +294,7 @@ Exactly 3 objectives if the material supports 3, otherwise fewer.`;
 }
 
 export async function chooseAngle({ node, lecture, interests, recent = [], forceInterest, onLog }) {
-  if (settings.demoMode) return mock.chooseAngle(forceInterest);
+  if (settings.demoMode) return mock.chooseAngle(forceInterest, node, onLog);
   const system = await rules('00-core', 'interest-selection', 'lenses', 'research', 'fidelity', 'safety');
   onLog?.('Weighing every level of your interests');
   const pool = forceInterest ? [forceInterest] : interests;
@@ -337,7 +337,7 @@ const LESSON_SCHEMA = `{
 }`;
 
 export async function generateLesson({ node, lecture, angle, tone, fixes, onLog }) {
-  if (settings.demoMode) return mock.lesson(angle);
+  if (settings.demoMode) return mock.lesson(angle, node, onLog);
   const system = await rules('00-core', 'fidelity', 'lenses', 'lesson-format', 'feedback');
   onLog?.(fixes ? 'Rewriting the cards that failed the check' : 'Writing your skill path');
   const user = `Lesson node: "${node.title}" (${node.code}).${syllabusNote(node)} Tone: ${tone || 'hype'}.
