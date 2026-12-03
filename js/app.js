@@ -1,8 +1,8 @@
-import { esc, icon, LOGO, setupHeader, toast } from './ui.js?v=202612030001';
-import { parseICS, groupByCourse, daysBetween, fmtDate } from './ics.js?v=202612030001';
-import { extractText } from './files.js?v=202612030001';
-import * as api from './api.js?v=202612030001';
-import { settings } from './api.js?v=202612030001';
+import { esc, icon, LOGO, setupHeader, toast } from './ui.js?v=202612030022';
+import { parseICS, groupByCourse, daysBetween, fmtDate, classify } from './ics.js?v=202612030022';
+import { extractText } from './files.js?v=202612030022';
+import * as api from './api.js?v=202612030022';
+import { settings } from './api.js?v=202612030022';
 
 const $app = document.getElementById('app');
 const VERSION = new URL(import.meta.url).searchParams.get('v') || 'dev';
@@ -35,9 +35,12 @@ function courseList() {
   const groups = groupByCourse(events().filter((e) => e.date.getFullYear() >= today().getFullYear() - 0));
   return groups.map((g) => {
     const meta = S.courses.find((c) => sameCourse(c.code, g.code)) || (S.sampleCourses || {})[g.code] || {};
-    const upcoming = g.events.filter((e) => e.date >= startOfDay(today()));
     const fromSyllabus = (S.syllabi[g.code] || []).length > 0;
-    return { code: g.code, title: (S.courseTitles || {})[g.code] || meta.title || '', topics: meta.topics || [], hasSyllabus: fromSyllabus, events: g.events, upcoming, next: upcoming[0] };
+    const plan = syllabusPlan(g.events, meta);
+    const evs = g.events.map((e) => ({ ...e, ...(plan.byEvent.get(e.uid) || {}) }));
+    const upcoming = evs.filter((e) => e.date >= startOfDay(today()));
+    return { code: g.code, title: (S.courseTitles || {})[g.code] || meta.title || '', topics: meta.topics || [], assessments: meta.assessments || [], hasSyllabus: fromSyllabus,
+      events: evs, extras: plan.extras, upcoming, next: upcoming[0] };
   }).sort((a, b) => (a.next?.date || 9e15) - (b.next?.date || 9e15));
 }
 const norm = (c) => String(c || '').replace(/\s+/g, '').toUpperCase();
@@ -50,6 +53,66 @@ function sameCourse(a, b) {
   return na.some((x) => nb.includes(x));
 }
 const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+
+// ---------------- Syllabus + calendar ----------------
+// Canvas sets the dates. The syllabus adds what each class covers, what each graded item
+// is worth, and graded items Canvas doesn't list. When the two disagree, Canvas wins and
+// the conflict is shown on the node.
+const SYLLABUS_V = 2; // bump when readSyllabus returns new fields, so syllabi are read again
+const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+function calendarRange(c) { const ds = c.events.map((e) => e.date); return ds.length ? { from: isoDay(ds[0]), to: isoDay(ds[ds.length - 1]) } : null; }
+const mondayOf = (d) => { const x = startOfDay(d); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; };
+function parseDay(v) { const m = String(v || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? new Date(+m[1], +m[2] - 1, +m[3], 23, 59) : null; }
+const weekNum = (v) => { const m = String(v || '').match(/\d+/); return m ? +m[0] : null; };
+// A syllabus item's date: its own date if given, else the Monday of its week, counting
+// week 1 as the week of the first class (syllabus start date, else the first Canvas event).
+function whenOf(item, anchor) {
+  const d = parseDay(item.date); if (d) return { date: d, exact: true };
+  const w = weekNum(item.week); if (w == null || w < 1 || w > 30) return null;
+  const x = new Date(anchor); x.setDate(x.getDate() + 7 * (w - 1)); return { date: x, exact: false };
+}
+const sameWeek = (a, b) => +mondayOf(a) === +mondayOf(b);
+const overlap = (a, b) => { const kb = new Set(keywords(b)); return keywords(a).filter((k) => kb.has(k)).length; };
+const NOT_A_CHECKPOINT = /participation|attendance|engagement/i;
+function syllabusPlan(events, meta) {
+  const byEvent = new Map(); const extras = [];
+  if (!meta.topics?.length && !meta.assessments?.length) return { byEvent, extras };
+  const anchor = mondayOf(parseDay(meta.start_date) || events[0]?.date || today());
+  const put = (uid, o) => byEvent.set(uid, { ...(byEvent.get(uid) || {}), ...o });
+
+  // Topics -> lessons in the same week. Same day or shared keywords picks one topic;
+  // otherwise the lesson gets all of that week's topics rather than a guess.
+  const topics = (meta.topics || []).filter((t) => t.title).map((t) => ({ ...t, when: whenOf(t, anchor) })).filter((t) => t.when);
+  for (const e of events.filter((x) => x.type === 'lesson')) {
+    const week = topics.filter((t) => sameWeek(t.when.date, e.date)); if (!week.length) continue;
+    const pick = week.find((t) => t.when.exact && isoDay(t.when.date) === isoDay(e.date))
+      || week.map((t) => [t, overlap(t.title, e.title)]).filter(([, o]) => o > 0).sort((a, b) => b[1] - a[1]).map(([t]) => t)[0];
+    const chosen = pick ? [pick] : week;
+    put(e.uid, { topics: chosen.map((t) => t.title), topicPages: chosen.map((t) => t.page).filter(Boolean), topicWeek: weekNum(chosen[0].week) });
+  }
+
+  // Graded items -> the matching Canvas event (weight, date conflicts), or a new checkpoint.
+  for (const a of meta.assessments || []) {
+    if (!a.name || NOT_A_CHECKPOINT.test(a.name) || a.type === 'participation') continue;
+    const when = whenOf(a, anchor);
+    let best = null, score = 0;
+    for (const e of events) {
+      const days = when ? Math.abs(daysBetween(when.date, e.date)) : 0;
+      if (when && days > (when.exact ? 3 : 7)) continue;
+      const sc = overlap(a.name, e.title) + (e.type !== 'lesson' && classify(a.name) === e.type && days <= 1 ? 1 : 0);
+      if (sc > score) { best = e; score = sc; }
+    }
+    if (best) {
+      const o = { weight: a.weight || '', sylPage: a.page || '' };
+      if (when?.exact && isoDay(when.date) !== isoDay(best.date)) o.conflict = `The syllabus says ${fmtDate(when.date)}; Canvas says ${fmtDate(best.date)}. Showing the Canvas date.`;
+      put(best.uid, o);
+    } else if (when) {
+      const type = classify(a.name) === 'exam' || a.type === 'exam' ? 'exam' : 'checkpoint';
+      extras.push({ uid: `syl:${a.name}:${isoDay(when.date)}`, title: a.name, date: when.date, type, weight: a.weight || '', sylPage: a.page || '', fromSyllabus: true, approx: !when.exact });
+    }
+  }
+  return { byEvent, extras };
+}
 
 // ---------------- Render ----------------
 function render() {
@@ -236,7 +299,11 @@ const dayWord = (n) => (n <= 0 ? 'today' : n === 1 ? 'tomorrow' : `in ${n} days`
 
 // ---------------- Skill tree ----------------
 function nodesFor(c) {
-  const list = c.upcoming.slice(0, 8).map((e) => ({ id: e.uid, title: e.title, code: c.code, date: e.date.toISOString(), type: e.type }));
+  const extra = (c.extras || []).filter((e) => e.date >= startOfDay(today()));
+  const list = [...c.upcoming, ...extra].sort((a, b) => a.date - b.date).slice(0, 8).map((e) => ({
+    id: e.uid, title: e.title, code: c.code, date: e.date.toISOString(), type: e.type,
+    topics: e.topics || [], topicPages: e.topicPages || [], topicWeek: e.topicWeek || null,
+    weight: e.weight || '', sylPage: e.sylPage || '', conflict: e.conflict || '', fromSyllabus: !!e.fromSyllabus, approx: !!e.approx }));
   const nextLesson = list.find((n) => n.type === 'lesson' && !S.cleared[n.id]);
   return list.map((n) => ({ ...n, state: S.cleared[n.id] ? 'done' : n.type !== 'lesson' ? 'boss' : n === nextLesson ? 'next' : 'open' }));
 }
@@ -258,7 +325,7 @@ function treeView() {
     const ic = n.state === 'done' ? icon('check', 26, '#3BE08A', 3) : n.type !== 'lesson' ? icon('trophy', 30, '#FFC940') : n.state === 'next' ? icon('play', 28, '#fff') : need ? icon('upload', 22, '#FFB547') : icon('book', 22, '#7C89B0');
     const right = p.x >= 310; const left = right ? p.x + sz / 2 + 14 : p.x - sz / 2 - 184;
     return `<button class="tnode ${cls}" style="left:${p.x - sz / 2}px;top:${p.y - sz / 2}px;width:${sz}px;height:${sz}px;${n.id === sel?.id ? 'outline:3px solid #FFC940;outline-offset:4px' : ''}" data-act="node" data-id="${esc(n.id)}" aria-label="${esc(n.title)}">${ic}</button>
-      <div class="tlabel" style="left:${left}px;top:${p.y - 22}px;width:170px;${right ? '' : 'text-align:right'}"><strong style="font-size:14px">${esc(n.title)}</strong><div class="mut" style="font-size:12px">${n.type !== 'lesson' ? 'Checkpoint · ' : ''}${fmtDate(new Date(n.date))}</div></div>`;
+      <div class="tlabel" style="left:${left}px;top:${p.y - 22}px;width:170px;${right ? '' : 'text-align:right'}"><strong style="font-size:14px">${esc(n.title)}</strong>${n.topics.length ? `<div class="topicline">${esc(n.topics.join(' · '))}</div>` : ''}<div class="mut" style="font-size:12px">${nodeMeta(n)}</div></div>`;
   }).join('');
   return `<main class="main" style="max-width:1100px">
     <div class="row" role="tablist" aria-label="Courses">${cl.map((x) => `<button role="tab" aria-selected="${x.code === c.code}" class="chip ${x.code === c.code ? 'sel' : ''}" data-act="course" data-code="${esc(x.code)}">${esc(x.code)}</button>`).join('')}</div>
@@ -270,11 +337,27 @@ function treeView() {
       ${sel ? lessonPanel(sel) : ''}
     </div></main>`;
 }
+// Small line under a node: checkpoint, weight, date ("week of" when the syllabus gave only a week).
+function nodeMeta(n) {
+  const d = new Date(n.date);
+  return [n.type !== 'lesson' ? 'Checkpoint' : '', n.weight ? esc(n.weight) : '', n.approx ? 'Week of ' + fmtDate(d) : fmtDate(d)].filter(Boolean).join(' · ');
+}
+function syllabusBox(n) {
+  const pages = (p) => (p.length ? ` <span class="src">(syllabus ${esc(p.join(', '))})</span>` : '');
+  const parts = [];
+  if (n.topics.length) parts.push(`<span class="lbl">${n.topics.length > 1 ? `This week in the syllabus${n.topicWeek ? ` (week ${n.topicWeek})` : ''}` : `Syllabus topic${n.topicWeek ? ` · week ${n.topicWeek}` : ''}`}</span>
+    ${n.topics.map((t) => `<span style="font-size:14px">${esc(t)}</span>`).join('')}${pages(n.topicPages)}`);
+  if (n.weight) parts.push(`<span style="font-size:14px">${icon('trophy', 14, '#FFC940')} Counts for <strong>${esc(n.weight)}</strong> of your grade${pages(n.sylPage ? [n.sylPage] : [])}</span>`);
+  if (n.fromSyllabus) parts.push(`<span class="warn" style="font-size:13px">From the syllabus${n.sylPage ? ' (' + esc(n.sylPage) + ')' : ''}. It isn't in your Canvas calendar${n.approx ? ', and the syllabus gives only the week' : ''}, so confirm the date with your instructor.</span>`);
+  if (n.conflict) parts.push(`<span class="warn" style="font-size:13px">${icon('alert', 14, '#FFB547')} ${esc(n.conflict)}</span>`);
+  return parts.length ? `<div class="c2 pad-s col" style="gap:6px">${parts.join('')}</div>` : '';
+}
 function lessonPanel(n) {
   const isLesson = n.type === 'lesson';
   return `<aside class="card pad col" style="flex:1 1 280px;gap:14px" aria-label="Lesson path">
     <span class="tag blue">${isLesson ? 'Lesson path' : 'Checkpoint'}</span><h2>${esc(n.title)}</h2>
-    <span class="mut" style="font-size:13px">${esc(n.code)} · ${fmtDate(new Date(n.date), true)} · ${dayWord(daysBetween(today(), new Date(n.date)))}</span>
+    <span class="mut" style="font-size:13px">${esc(n.code)} · ${n.approx ? 'Week of ' + fmtDate(new Date(n.date)) : fmtDate(new Date(n.date), !n.fromSyllabus)} · ${dayWord(daysBetween(today(), new Date(n.date)))}</span>
+    ${syllabusBox(n)}
     ${isLesson ? `<ol class="list">${[['play', 'Hook'], ['book', 'Concept 1'], ['target', 'Concept 2'], ['tree', 'Concept 3'], ['trophy', 'Boss'], ['chest', 'Reward']].map(([i, t]) => `<li style="padding:8px 0;border:0">${icon(i, 16, i === 'trophy' || i === 'chest' ? '#FFC940' : '#7FA6FF')}<span class="mut" style="font-size:14px">${t}</span></li>`).join('')}</ol>
       ${lessonFilesBox(n)}
       ${S.cleared[n.id] ? `<span class="ok" style="font-weight:700">${icon('check', 16)} Cleared</span>` : ''}
@@ -306,16 +389,18 @@ const STOP = new Set('the and for from with into case preparation prep session d
 const keywords = (t) => String(t).toLowerCase().replace(/session\s*\d+\s*:?/g, '').split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !STOP.has(w));
 function lessonsOf(code) {
   const c = courseList().find((x) => x.code === code);
-  return c ? c.events.filter((e) => e.type === 'lesson').map((e) => ({ id: e.uid, title: e.title, date: e.date })) : [];
+  return c ? c.events.filter((e) => e.type === 'lesson').map((e) => ({ id: e.uid, title: e.title, date: e.date, topics: e.topics || [] })) : [];
 }
 // Guess which lesson a file is for from its name and opening text (no API call). Null = whole course.
 function guessLesson(code, file) {
   const hay = `${file.name} ${file.text.slice(0, 4000)}`.toLowerCase();
   let best = null, score = 0;
   for (const l of lessonsOf(code)) {
-    const ks = keywords(l.title); if (!ks.length) continue;
-    const sc = ks.filter((k) => hay.includes(k)).length / ks.length;
-    if (sc > score) { score = sc; best = l; }
+    for (const label of [l.title, ...l.topics]) {
+      const ks = keywords(label); if (!ks.length) continue;
+      const sc = ks.filter((k) => hay.includes(k)).length / ks.length;
+      if (sc > score) { score = sc; best = l; }
+    }
   }
   return score >= 0.5 ? best.id : null;
 }
@@ -690,10 +775,10 @@ async function runSemester() {
       try {
         const sig = sigOf(S.syllabi[c.code]);
         const prev = S.courses.find((x) => x.code === c.code);
-        if (prev && prev.sig === sig) { log(`${c.code}: already read (${prev.title || 'no title'}), no new credits used`); ok++; p.nSyl = `${ok} of ${withSyl.length}`; continue; }
+        if (prev && prev.sig === sig && prev.v === SYLLABUS_V) { log(`${c.code}: already read (${prev.title || 'no title'}), no new credits used`); ok++; p.nSyl = `${ok} of ${withSyl.length}`; continue; }
         log(`Reading the ${c.code} syllabus`);
-        const r = await api.readSyllabus(c.code, S.syllabi[c.code]);
-        S.courses = S.courses.filter((x) => x.code !== c.code).concat([{ code: c.code, sig, ...r }]);
+        const r = await api.readSyllabus(c.code, S.syllabi[c.code], calendarRange(c));
+        S.courses = S.courses.filter((x) => x.code !== c.code).concat([{ code: c.code, sig, v: SYLLABUS_V, ...r }]);
         save();
         if (r.title && !(S.courseTitles || {})[c.code]) (S.courseTitles ||= {})[c.code] = r.title;
         log(`  ${c.code}: ${r.title || 'no title found'} · ${(r.topics || []).length} topics · ${(r.assessments || []).length} graded items`);

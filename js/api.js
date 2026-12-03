@@ -1,6 +1,6 @@
 // Claude API client and the Lumo lesson pipeline.
 // Calls go straight from the browser with the student's own key (demo only).
-import * as mock from './mock.js?v=202612030001';
+import * as mock from './mock.js?v=202612030022';
 
 const API = 'https://api.anthropic.com/v1/messages';
 const ruleCache = {};
@@ -157,15 +157,26 @@ Return JSON only:
   return ask('Interest suggestions', { system, user, model: settings.fastModel, maxTokens: 1000 });
 }
 
+// What the syllabus says this lesson covers (matched by week in app.js). Empty when unknown.
+function syllabusNote(node) {
+  const t = node.topics || [];
+  if (!t.length) return '';
+  return t.length === 1 ? ` The syllabus topic for this class: "${t[0]}".`
+    : ` The syllabus lists these topics for this week (this class covers one or more of them): ${t.map((x) => `"${x}"`).join('; ')}.`;
+}
+
 // ---------- Syllabi (one per course, course already known from Canvas) ----------
-export async function readSyllabus(code, files) {
+export async function readSyllabus(code, files, range) {
   const system = await rules('00-core', 'semester-intake');
   const docs = files.map((s) => `### ${s.name}\n${s.text.slice(0, 80000)}`).join('\n\n');
-  const user = `This is the syllabus for the Canvas course ${code}.
+  const user = `This is the syllabus for the Canvas course ${code}.${range ? ` The course's Canvas calendar runs from ${range.from} to ${range.to}; use those years for any dates the syllabus gives without one.` : ''}
 ${docs}
 Return JSON only:
-{"title": "the course title as the syllabus states it", "topics": [{"week": "1", "title": "topic", "page": "p. 2"}], "assessments": [{"name": "", "date": "", "weight": "", "page": ""}]}
-Use only what the syllabus says. Leave unknown fields empty.`;
+{"title": "the course title as the syllabus states it",
+ "start_date": "YYYY-MM-DD of the first class if the syllabus states it, else empty",
+ "topics": [{"week": "1", "date": "YYYY-MM-DD if the syllabus gives this topic's date, else empty", "title": "topic as the syllabus names it", "page": "p. 2"}],
+ "assessments": [{"name": "", "type": "quiz | exam | assignment | project | presentation | participation", "date": "YYYY-MM-DD if a specific date is given, else empty", "week": "week number if only a week is given, else empty", "weight": "share of the grade as written, e.g. 20%", "page": ""}]}
+One topic entry per class session or week, in order. Use only what the syllabus says. Leave unknown fields empty; never guess a date.`;
   return ask(`Reading the ${code} syllabus`, { system, user, maxTokens: 6000, usageStep: 'Reading syllabi' });
 }
 
@@ -174,10 +185,10 @@ export async function readLecture({ node, material, onLog, skipCoverage }) {
   if (settings.demoMode) return mock.readLecture(node);
   const system = await rules('00-core', 'course-materials', 'fidelity');
   onLog?.('Reading the material');
-  const user = `Lesson node: "${node.title}" in ${node.code}.
+  const user = `Lesson node: "${node.title}" in ${node.code}.${syllabusNote(node)}
 Course material (page markers like [p.3] show source pages):
-${material.text ? material.text.slice(0, 120000) : '(no material provided: Syllabus only mode, use only the node title and keep concepts general)'}
-${material.text && !skipCoverage ? `First judge whether this material actually covers THIS lesson's topic ("${node.title}"). Material about a different case, company, reading or week does not count, even from the same course. If it does not cover the topic, set covers_topic to false, explain in coverage_note what the files cover instead (one sentence), and return empty objectives and locked_facts.` : ''}
+${material.text ? material.text.slice(0, 120000) : '(no material provided: Syllabus only mode, use only the node title and syllabus topic and keep concepts general)'}
+${material.text && !skipCoverage ? `First judge whether this material actually covers THIS lesson's topic ("${node.title}"${node.topics?.length ? `; syllabus: ${node.topics.join('; ')}` : ''}). Material about a different case, company, reading or week does not count, even from the same course. If it does not cover the topic, set covers_topic to false, explain in coverage_note what the files cover instead (one sentence), and return empty objectives and locked_facts.` : ''}
 Return JSON only:
 {"covers_topic": true, "coverage_note": "", "enough": true, "syllabus_only": ${material.text ? 'false' : 'true'},
  "objectives": [{"id": "c1", "name": "2-3 word name", "text": "objective in the course's own terms", "page": "p. 3"}],
@@ -191,7 +202,7 @@ export async function chooseAngle({ node, lecture, interests, recent = [], force
   const system = await rules('00-core', 'interest-selection', 'lenses', 'research', 'fidelity', 'safety');
   onLog?.('Weighing every level of your interests');
   const pool = forceInterest ? [forceInterest] : interests;
-  const user = `Lesson: "${node.title}" (${node.code}).
+  const user = `Lesson: "${node.title}" (${node.code}).${syllabusNote(node)}
 Concepts and locked facts: ${JSON.stringify({ objectives: lecture.objectives, locked_facts: lecture.locked_facts })}
 Student interest paths (broad to specific): ${JSON.stringify(pool)}
 Angles used in recent lessons (avoid repeating): ${JSON.stringify(recent)}
@@ -223,7 +234,7 @@ export async function generateLesson({ node, lecture, angle, tone, fixes, onLog 
   if (settings.demoMode) return mock.lesson(angle);
   const system = await rules('00-core', 'fidelity', 'lenses', 'lesson-format', 'feedback');
   onLog?.(fixes ? 'Rewriting the cards that failed the check' : 'Writing your skill path');
-  const user = `Lesson node: "${node.title}" (${node.code}). Tone: ${tone || 'hype'}.
+  const user = `Lesson node: "${node.title}" (${node.code}).${syllabusNote(node)} Tone: ${tone || 'hype'}.
 Locked course facts (never change their meaning): ${JSON.stringify(lecture)}
 Chosen angle: ${JSON.stringify({ level: angle.level, entity: angle.entity, lens: angle.lens, hook_entity: angle.hook_entity })}
 Fact sheet (the ONLY specific world facts you may state): ${JSON.stringify(angle.fact_sheet)}
