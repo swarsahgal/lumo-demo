@@ -1,9 +1,9 @@
-import { esc, icon, LOGO, setupHeader, toast } from './ui.js?v=202612030357';
-import { parseICS, groupByCourse, daysBetween, fmtDate, classify } from './ics.js?v=202612030357';
-import { extractText, markParts } from './files.js?v=202612030357';
-import * as api from './api.js?v=202612030357';
-import { settings } from './api.js?v=202612030357';
-import { DEMO_CODE, DEMO_TITLE, DEMO_TODAY, DEMO_META, DEMO_SYLLABUS, DEMO_FILES, DEMO_SYLLABI } from './demo-data.js?v=202612030357';
+import { esc, icon, LOGO, setupHeader, toast } from './ui.js?v=202612030358';
+import { parseICS, groupByCourse, daysBetween, fmtDate, classify } from './ics.js?v=202612030358';
+import { extractText, markParts } from './files.js?v=202612030358';
+import * as api from './api.js?v=202612030358';
+import { settings } from './api.js?v=202612030358';
+import { DEMO_CODE, DEMO_TITLE, DEMO_TODAY, DEMO_META, DEMO_SYLLABUS, DEMO_FILES, DEMO_SYLLABI } from './demo-data.js?v=202612030358';
 
 const $app = document.getElementById('app');
 const VERSION = new URL(import.meta.url).searchParams.get('v') || 'dev';
@@ -1584,7 +1584,7 @@ function pasteModal(code) {
 async function startDemo() {
   settings.demoMode = true;
   if (!S.demo && (S.icsText || S.courses.length || Object.keys(S.lessons || {}).length)) localStorage.setItem('lumo.livebackup', JSON.stringify(S));
-  S = { ...blank(), demo: true, today: DEMO_TODAY };
+  S = { ...blank(), demo: true, today: DEMO_TODAY, selectedCourse: PLAN }; // after interests, the skill trees open on Game plan
   T = {};
   save(); go('canvas');
 }
@@ -1609,7 +1609,6 @@ function applyDemoCourse() {
   const have = new Set((S.materials[code] || []).map((f) => f.name));
   S.materials[code] = (S.materials[code] || []).concat(DEMO_FILES.filter((f) => !have.has(f.name))
     .map((f) => ({ name: f.name, text: f.text, nodes: f.sessions.map((n) => bySession.get(String(n))).filter(Boolean), pagesV: PAGEMAP_V })));
-  S.selectedCourse = code;
   return { code, preloaded, meta: S.courses[S.courses.length - 1] };
 }
 function leaveDemo() {
