@@ -1,9 +1,10 @@
-import { esc, icon, LOGO, setupHeader, toast } from './ui.js?v=202612030450';
-import { parseICS, groupByCourse, daysBetween, fmtDate, classify } from './ics.js?v=202612030450';
-import { extractText, markParts } from './files.js?v=202612030450';
-import * as api from './api.js?v=202612030450';
-import { settings } from './api.js?v=202612030450';
-import { DEMO_CODE, DEMO_TITLE, DEMO_TODAY, DEMO_META, DEMO_SYLLABUS, DEMO_FILES, DEMO_SYLLABI } from './demo-data.js?v=202612030450';
+import { esc, icon, LOGO, setupHeader, toast } from './ui.js?v=202612030558';
+import { parseICS, groupByCourse, daysBetween, fmtDate, classify } from './ics.js?v=202612030558';
+import { extractText, markParts } from './files.js?v=202612030558';
+import * as api from './api.js?v=202612030558';
+import { settings } from './api.js?v=202612030558';
+import { track, demoLink } from './track.js?v=202612030558';
+import { DEMO_CODE, DEMO_TITLE, DEMO_TODAY, DEMO_META, DEMO_SYLLABUS, DEMO_FILES, DEMO_SYLLABI } from './demo-data.js?v=202612030558';
 
 const $app = document.getElementById('app');
 const VERSION = new URL(import.meta.url).searchParams.get('v') || 'dev';
@@ -29,7 +30,7 @@ function save() {
   try { localStorage.setItem('lumo.state', JSON.stringify(S)); }
   catch { toast('Browser storage is full: progress will reset on reload. Remove some large files.'); }
 }
-function go(view, extra = {}) { Object.assign(S, extra, { view }); save(); render(); window.scrollTo(0, 0); }
+function go(view, extra = {}) { if (view !== S.view) track('view', { view, node: S.activeNode || '' }); Object.assign(S, extra, { view }); save(); render(); window.scrollTo(0, 0); }
 const today = () => { const [y, m, d] = S.today.split('-').map(Number); return new Date(y, m - 1, d, 9, 0); };
 const events = () => (S.icsText ? parseICS(S.icsText) : []);
 function courseList() {
@@ -823,6 +824,7 @@ function materialFor(n) {
     text: files.map((f) => `### ${f.name} (${f.pageRange ? `pages ${f.pageRange}, the part of this file for this lesson` : nodesOf(f).length ? 'notes for this lesson' : 'course-wide file'})\n${f.text}`).join('\n\n') };
 }
 function startLesson(id) {
+  track('lesson_open', { node: id });
   T.nodeId = id; S.activeNode = id;
   const n = currentNode();
   if (!n) return;
@@ -953,6 +955,7 @@ async function runPipeline() {
     plog(`Cost of this build: ${money(total)} (${spent.map(([k, c]) => `${k} ${money(c)}`).join(' · ')})`);
     console.info('[Lumo usage] lesson build', Object.fromEntries(spent));
   }
+  track('lesson_built', { node: n.id, cost: +spent.reduce((t, [, c]) => t + c, 0).toFixed(4), steps: Object.fromEntries(spent), syllabusOnly: !!p.syllabusOnly, verified: !!p.verify?.pass });
   save();
   setTimeout(() => go('concept'), spent.length ? 2500 : 900);
 }
@@ -999,6 +1002,7 @@ function startPlay(resume = false) {
   const saved = resume && T.pipe.play ? T.pipe.play : null;
   T.play = { seq, i: saved ? Math.min(saved.i, seq.length - 1) : 0, sel: null, state: 'ask', hint: 0, xp: saved ? saved.xp : 0, showOrig: false };
   T.pipe.play = { i: T.play.i, xp: T.play.xp }; save();
+  track('lesson_start', { node: T.nodeId || S.activeNode, steps: seq.length, resume, from: T.play.i });
   go('lesson');
 }
 function pathHeader(L, P) {
@@ -1194,6 +1198,7 @@ async function submitExplanation() {
     for (const r of g.points || []) if (r.covered && R.points.some((p) => p.id === r.id) && !earned.has(r.id)) { earned.add(r.id); P.xp += per; }
     P.earned = [...earned]; P.grade = g; P.tries = (P.tries || 0) + 1;
     recordExplain(R, earned);
+    track('teach_back', { node: currentNode()?.id, covered: earned.size, total: R.points.length, attempt: P.tries, words: P.text.split(/\s+/).length });
     T.pipe.play = { i: P.i, xp: P.xp }; save();
   } catch (e) { toast(e.message); }
   P.grading = false; render();
@@ -1220,6 +1225,7 @@ function toggleDictation() {
 }
 function onNext() {
   const P = T.play;
+  track('step_done', { node: currentNode()?.id, step: P.i + 1, of: P.seq.length, kind: P.seq[P.i]?.kind });
   stopDictation(); P.i++; P.sel = null; P.state = 'ask'; P.hint = 0; P.retried = false; P.showOrig = false; P.text = ''; P.grade = null; P.earned = []; P.tries = 0;
   if (P.i >= P.seq.length) return finishLesson();
   T.pipe.play = { i: P.i, xp: P.xp }; save();
@@ -1251,7 +1257,7 @@ function finishLesson() {
   P.xp += XP.clear; S.xp += P.xp; S.cleared[n.id] = true; T.pipe.play = null;
   S.cards.push({ name: L.reward.card_name, code: n.code, lesson: n.title });
   S.recentAngles.push({ level: T.pipe.angle.level, lens: T.pipe.angle.lens });
-  save(); go('complete');
+  save(); track('lesson_complete', { node: n.id, xp: P.xp }); go('complete');
 }
 
 function completeView() {
@@ -1641,3 +1647,4 @@ async function loadSample() {
 })();
 
 render();
+if (demoLink && !S.demo) startDemo(); // experiment invite links (?pid=…&demo=1) open straight into demo mode
