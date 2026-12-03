@@ -1,6 +1,6 @@
 // Claude API client and the Lumo lesson pipeline.
 // Calls go straight from the browser with the student's own key (demo only).
-import * as mock from './mock.js?v=202612022246';
+import * as mock from './mock.js?v=202612022250';
 
 const API = 'https://api.anthropic.com/v1/messages';
 const ruleCache = {};
@@ -204,9 +204,18 @@ Angles used in recent lessons (avoid repeating): ${JSON.stringify(recent)}
 Do NOT search. Using what you reliably know, score candidates across every level of every path and every lens, and return the best 2.
 For each, list at most 2 specific facts the scenes would need confirmed by a source, as short search queries.
 Return JSON: {"candidates": [{"interest_path": [], "level": "", "entity": "", "lens": "", "hook_entity": "", "why": "one sentence for the student", "fit": 0, "specificity": 0, "variety": 0, "fact_needs": ["short search query"]}], "also_considered": [{"level": "", "lens": "", "note": "why not"}]}`,
-    model: settings.fastModel, maxTokens: 1500,
+    maxTokens: 2000,   // main model: the quick model was unreliable at this structured plan
   });
-  const cands = (plan.candidates || []).slice(0, 2);
+  const LENSES = ['the business', "how it's made", 'the numbers', 'the people', 'inside it'];
+  const flatPath = (pool[0] || []);
+  // Fill in anything the plan left out so research always has a clear target.
+  const cands = (plan.candidates || plan.angles || []).slice(0, 2).map((c) => {
+    const lens = LENSES.find((l) => String(c.lens || c.lens_name || '').toLowerCase().includes(l.split(' ').pop())) || 'the business';
+    const level = c.level || c.interest || flatPath[flatPath.length - 1] || 'your interest';
+    const entity = c.entity || c.company || level;
+    const needs = (Array.isArray(c.fact_needs) && c.fact_needs.length ? c.fact_needs : [`${entity} ${lens === 'the business' ? 'business model' : lens} ${node.title}`]).slice(0, 2);
+    return { ...c, lens, level, entity, fact_needs: needs, hook_entity: c.hook_entity || level, interest_path: c.interest_path || flatPath, why: c.why || `${level} through ${lens}.` };
+  });
   if (!cands.length) throw new Error('Planning the angle: no candidate angles came back. Try again.');
   for (const c of cands) {
     const cached = cachedFacts(c.entity, c.lens);
@@ -216,15 +225,17 @@ Return JSON: {"candidates": [{"interest_path": [], "level": "", "entity": "", "l
       sheet = { fact_sheet: cached.facts, avoid: cached.avoid || [], grounded: true };
     } else {
       onLog?.(`Researching ${c.entity} · ${c.lens}`);
-      sheet = await ask('Researching', {
+      try { sheet = await ask('Researching', {
         system: await rules('00-core', 'research', 'fidelity'),
         user: `Confirm these facts about ${c.entity} for a lesson on "${node.title}" (${c.lens} lens): ${JSON.stringify(c.fact_needs || [])}.
 Search only for these. Stop as soon as they are confirmed. Prefer official sources, filings and established news.
 Return JSON: {"grounded": true, "fact_sheet": [{"id": "w1", "entity": "", "lens": "", "text": "one sentence the source supports", "source_url": "", "source_title": "", "source_date": "", "quote": "max 20 words"}], "avoid": ["plausible things that turned out NOT to be true"]}
 At most 4 facts. Set grounded to false if the key facts could not be confirmed.`,
         maxTokens: 2500, webSearch: depth().searches, onLog,
-      });
-      if (sheet.grounded !== false && sheet.fact_sheet?.length) saveFacts(c.entity, c.lens, sheet.fact_sheet, sheet.avoid);
+      }); } catch (e) { onLog?.(`Research reply for ${c.entity} was unusable: ${e.message}`); sheet = { grounded: false, fact_sheet: [] }; }
+      // Keep any fact that came back with a source, even if the agent wasn't confident about all of them.
+      sheet.fact_sheet = (sheet.fact_sheet || []).filter((f) => f && f.text && (f.source_url || f.source_title));
+      if (sheet.fact_sheet.length) { sheet.grounded = true; saveFacts(c.entity, c.lens, sheet.fact_sheet, sheet.avoid); }
     }
     if (sheet.grounded !== false && sheet.fact_sheet?.length) {
       return {
@@ -237,7 +248,16 @@ At most 4 facts. Set grounded to false if the key facts could not be confirmed.`
     }
     onLog?.(`Couldn't confirm facts for ${c.entity}; trying the next angle`);
   }
-  throw new Error("Couldn't find sourced facts for any angle on your interests. Try again, or add another interest.");
+  // Last resort (interest-selection rule 3): keep the student's world, but frame every scene as a
+  // clearly labelled hypothetical and state no specific facts about it.
+  const c = cands[0];
+  onLog?.(`No sourced facts found; framing ${c.entity} scenes as clearly labelled hypotheticals`);
+  return {
+    interest_path: c.interest_path || [], level: c.level, entity: c.entity, lens: c.lens, hook_entity: c.hook_entity, why: c.why,
+    fallback_used: 3, ungrounded: true,
+    candidates: cands.map((x) => ({ level: x.level, entity: x.entity, lens: x.lens, fit: x.fit, grounding: 0, specificity: x.specificity, variety: x.variety, kept: x === c, note: x === c ? 'no sources found: hypothetical framing' : '' })),
+    fact_sheet: [], avoid: ['Any specific figure, date, price, decision or quote about ' + c.entity],
+  };
 }
 
 const LESSON_SCHEMA = `{
@@ -263,6 +283,7 @@ Locked course facts (never change their meaning): ${JSON.stringify(lecture)}
 Chosen angle: ${JSON.stringify({ level: angle.level, entity: angle.entity, lens: angle.lens, hook_entity: angle.hook_entity })}
 Fact sheet (the ONLY specific world facts you may state): ${JSON.stringify(angle.fact_sheet)}
 Avoid list: ${JSON.stringify(angle.avoid)}
+${angle.ungrounded ? `No facts about ${angle.entity} could be sourced. Frame every scene as a clearly labelled hypothetical ("Imagine a studio like ${angle.entity}…"), state no specific facts about it, and use illustrative numbers labelled as such.` : ''}
 ${fixes ? 'The checker failed these items; fix them and keep everything else: ' + JSON.stringify(fixes) : ''}
 One concept entry per objective, 1-2 practice items each, a boss with 2-3 rounds. "bars" are for a visual reframe: use them when the concept has quantities, otherwise return an empty list and put the reframe in "explain".
 Return JSON only in this shape:

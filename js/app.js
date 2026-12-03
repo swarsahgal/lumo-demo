@@ -1,8 +1,8 @@
-import { esc, icon, LOGO, setupHeader, toast } from './ui.js?v=202612022246';
-import { parseICS, groupByCourse, daysBetween, fmtDate } from './ics.js?v=202612022246';
-import { extractText } from './files.js?v=202612022246';
-import * as api from './api.js?v=202612022246';
-import { settings } from './api.js?v=202612022246';
+import { esc, icon, LOGO, setupHeader, toast } from './ui.js?v=202612022250';
+import { parseICS, groupByCourse, daysBetween, fmtDate } from './ics.js?v=202612022250';
+import { extractText } from './files.js?v=202612022250';
+import * as api from './api.js?v=202612022250';
+import { settings } from './api.js?v=202612022250';
 
 const $app = document.getElementById('app');
 const VERSION = new URL(import.meta.url).searchParams.get('v') || 'dev';
@@ -472,6 +472,7 @@ function conceptView() {
       </div>
       <aside class="card pad col" style="flex:1 1 340px" aria-label="Your world">
         <span class="tag blue">Angle</span><strong style="font-size:17px">${esc(A.level)} · ${esc(A.lens)}</strong><p class="mut" style="font-size:14px">${esc(A.why)}</p>
+        ${A.ungrounded ? `<div class="note" style="font-size:13px">${icon('alert', 16, '#FFB547')}<span>No sources could be found for this angle, so its scenes are framed as hypotheticals ("imagine a studio like ${esc(A.entity)}…") and state no real facts about it. Rebuild later to try the research again.</span></div>` : ''}
         <strong style="font-size:14px;margin-top:6px">World facts this lesson uses</strong>
         ${(A.fact_sheet || []).map((f) => `<div style="font-size:13px;display:flex;gap:8px">${icon('check', 15, '#3BE08A')}<span>${esc(f.text)} ${f.source_url ? `<a href="${esc(f.source_url)}" target="_blank" rel="noopener">${esc(f.source_title || 'Source')}</a>` : `<span class="src">${esc(f.source_title || '')}</span>`}</span></div>`).join('') || '<span class="mut">None</span>'}
         ${A.candidates?.length ? `<details><summary class="mut" style="font-size:13px">Angles the agent weighed</summary><ul style="font-size:13px;padding-left:18px">${A.candidates.map((c) => `<li>${esc(c.level)} · ${esc(c.lens)} (${esc(c.entity)}): fit ${c.fit}, grounding ${c.grounding}${c.kept ? ' ✓' : ''}${c.note ? ' — ' + esc(c.note) : ''}</li>`).join('')}</ul></details>` : ''}
