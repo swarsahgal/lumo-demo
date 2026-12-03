@@ -2,13 +2,19 @@
 
 ## Intake
 - Offer the upload right after the semester is confirmed. It is always skippable.
-- Accept slides, PDFs, readings, notes and transcripts. Attach each file to its course and
-  to the syllabus topic it covers; if unsure which topic, ask the student to pick from
-  that course's topics.
+- Accept slides, PDFs, readings, notes and transcripts. Attach each file to the one lesson
+  it covers (guess from its name and opening text, and let the student correct it), or mark
+  it as course-wide (e.g. a full slide deck). Notes for one lesson never count for another:
+  the Dropbox case is not material for the Rent the Runway lesson.
 - Check each file is readable. If text cannot be extracted (scanned pages, images only),
   say so plainly and ask for another version.
 
 ## What counts as enough material
+Material counts for a lesson only if it covers that lesson's topic. Course-wide files must
+be checked for coverage before a lesson is built from them; if they do not cover the
+topic, ask for notes for that lesson (or offer syllabus-only) instead of building from
+unrelated material.
+
 A lesson has enough material when the source text can supply, for every concept taught:
 a definition or explanation, and at least one example or application.
 A single syllabus line is never enough.

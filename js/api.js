@@ -1,6 +1,6 @@
 // Claude API client and the Lumo lesson pipeline.
 // Calls go straight from the browser with the student's own key (demo only).
-import * as mock from './mock.js?v=202612022348';
+import * as mock from './mock.js?v=202612022349';
 
 const API = 'https://api.anthropic.com/v1/messages';
 const ruleCache = {};
@@ -134,15 +134,16 @@ Use only what the syllabus says. Leave unknown fields empty.`;
 }
 
 // ---------- Lesson pipeline ----------
-export async function readLecture({ node, material, onLog }) {
+export async function readLecture({ node, material, onLog, skipCoverage }) {
   if (settings.demoMode) return mock.readLecture(node);
   const system = await rules('00-core', 'course-materials', 'fidelity');
   onLog?.('Reading the material');
   const user = `Lesson node: "${node.title}" in ${node.code}.
 Course material (page markers like [p.3] show source pages):
 ${material.text ? material.text.slice(0, 120000) : '(no material provided: Syllabus only mode, use only the node title and keep concepts general)'}
+${material.text && !skipCoverage ? `First judge whether this material actually covers THIS lesson's topic ("${node.title}"). Material about a different case, company, reading or week does not count, even from the same course. If it does not cover the topic, set covers_topic to false, explain in coverage_note what the files cover instead (one sentence), and return empty objectives and locked_facts.` : ''}
 Return JSON only:
-{"enough": true, "syllabus_only": ${material.text ? 'false' : 'true'},
+{"covers_topic": true, "coverage_note": "", "enough": true, "syllabus_only": ${material.text ? 'false' : 'true'},
  "objectives": [{"id": "c1", "name": "2-3 word name", "text": "objective in the course's own terms", "page": "p. 3"}],
  "locked_facts": [{"id": "f1", "concept": "c1", "text": "definition / formula / term / answer", "page": "p. 3", "quote": "short supporting passage from the material, max 40 words"}]}
 Exactly 3 objectives if the material supports 3, otherwise fewer.`;
