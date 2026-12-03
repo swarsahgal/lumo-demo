@@ -12,7 +12,10 @@ fails the Grounding gate and is dropped.
 ## How to search
 - Search for the specific fact the concept needs, not general background.
   Good: "Bungie Destiny 2 expansion pricing model". Weak: "Destiny 2".
-- Up to 4 searches per candidate. Stop as soon as the needed facts are found.
+- Search only for the specific facts the planned angle needs (at most 2 per angle), within
+  the research-depth budget (light 2, standard 4, deep 8 searches). Stop as soon as they are
+  confirmed. Reuse saved facts for the same entity and lens instead of searching again.
+- At most 4 facts per fact sheet; quotes under 20 words.
 - Prefer, in order: the entity's own official pages, investor or annual reports and
   regulatory filings, official league or governing body sites, established news outlets,
   then reputable reference sites. Avoid forums, fan wikis for business or financial

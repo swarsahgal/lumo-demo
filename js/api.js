@@ -1,6 +1,6 @@
 // Claude API client and the Lumo lesson pipeline.
 // Calls go straight from the browser with the student's own key (demo only).
-import * as mock from './mock.js?v=202612022241';
+import * as mock from './mock.js?v=202612022246';
 
 const API = 'https://api.anthropic.com/v1/messages';
 const ruleCache = {};
@@ -14,7 +14,42 @@ export const settings = {
   set fastModel(v) { store('lumo.fastModel', v); },
   get demoMode() { return store('lumo.demo') === '1'; },
   set demoMode(v) { store('lumo.demo', v ? '1' : '0'); },
+  // light: 2 searches, standard: 4, deep: 8 (+ checker spot-checks)
+  get depth() { return store('lumo.depth') || 'standard'; },
+  set depth(v) { store('lumo.depth', v); },
 };
+export const DEPTH = { light: { searches: 2, verifySearch: 0 }, standard: { searches: 4, verifySearch: 0 }, deep: { searches: 8, verifySearch: 3 } };
+const depth = () => DEPTH[settings.depth] || DEPTH.standard;
+
+// Running usage counter for this browser, so spend is visible in Settings.
+export function usage() { try { return JSON.parse(store('lumo.usage') || '{}'); } catch { return {}; } }
+export function resetUsage() { store('lumo.usage', null); }
+function addUsage(u) {
+  if (!u) return;
+  const t = usage();
+  t.input = (t.input || 0) + (u.input_tokens || 0);
+  t.cacheRead = (t.cacheRead || 0) + (u.cache_read_input_tokens || 0);
+  t.cacheWrite = (t.cacheWrite || 0) + (u.cache_creation_input_tokens || 0);
+  t.output = (t.output || 0) + (u.output_tokens || 0);
+  t.searches = (t.searches || 0) + (u.server_tool_use?.web_search_requests || 0);
+  t.calls = (t.calls || 0) + 1;
+  store('lumo.usage', JSON.stringify(t));
+}
+
+// Sourced facts are cached per entity + lens and reused by later lessons (30 days).
+const FACT_TTL = 30 * 86400000;
+function factCache() { try { return JSON.parse(store('lumo.facts') || '{}'); } catch { return {}; } }
+const factKey = (entity, lens) => `${String(entity).toLowerCase()}|${String(lens).toLowerCase()}`;
+function cachedFacts(entity, lens) {
+  const e = factCache()[factKey(entity, lens)];
+  return e && Date.now() - e.at < FACT_TTL ? e : null;
+}
+function saveFacts(entity, lens, facts, avoid) {
+  const c = factCache();
+  c[factKey(entity, lens)] = { at: Date.now(), facts, avoid };
+  try { store('lumo.facts', JSON.stringify(c)); } catch {}
+}
+export function clearFactCache() { store('lumo.facts', null); }
 
 function store(k, v) {
   try {
@@ -40,6 +75,7 @@ async function callClaude({ system, user, model, maxTokens = 4096, webSearch = 0
   const tools = webSearch ? [{ type: 'web_search_20250305', name: 'web_search', max_uses: webSearch }] : undefined;
   let messages = [{ role: 'user', content: user }];
   const allContent = [];
+  let stop = '';
   for (let turn = 0; turn < 4; turn++) {
     const res = await fetch(API, {
       method: 'POST',
@@ -49,7 +85,8 @@ async function callClaude({ system, user, model, maxTokens = 4096, webSearch = 0
         'anthropic-version': '2023-06-01',
         'anthropic-dangerous-direct-browser-access': 'true',
       },
-      body: JSON.stringify({ model: model || settings.model, max_tokens: maxTokens, system, messages, tools }),
+      // The rules are the same across calls, so cache them: repeat reads cost a fraction of normal input.
+      body: JSON.stringify({ model: model || settings.model, max_tokens: maxTokens, system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }], messages, tools }),
     });
     if (!res.ok) {
       let msg = `API error ${res.status}`;
@@ -57,6 +94,8 @@ async function callClaude({ system, user, model, maxTokens = 4096, webSearch = 0
       throw new Error(msg);
     }
     const data = await res.json();
+    addUsage(data.usage);
+    stop = data.stop_reason;
     for (const b of data.content) {
       allContent.push(b);
       if (b.type === 'server_tool_use' && b.name === 'web_search' && onLog) onLog(`Searching: ${b.input?.query || ''}`);
@@ -72,7 +111,7 @@ async function callClaude({ system, user, model, maxTokens = 4096, webSearch = 0
   for (const b of allContent) {
     if (b.type === 'text' && b.citations) for (const c of b.citations) if (c.url) citations.push({ url: c.url, title: c.title });
   }
-  return { text, citations };
+  return { text, citations, stop };
 }
 
 export function parseJSON(text) {
@@ -87,28 +126,27 @@ export function parseJSON(text) {
 
 const JSON_ONLY = '\n\nReply with ONLY the JSON object. No prose before or after it, no markdown headings.';
 
-// Ask for JSON; if the reply isn't valid JSON, retry once with a stricter instruction,
-// then once more on the main model if a faster model was used.
+// Ask for JSON. If the reply isn't valid JSON (or was cut off), repair it with one small call
+// on the fast model rather than re-running the whole step: never repeat web searches.
 async function ask(step, opts) {
-  const attempts = [
-    { ...opts, user: opts.user + JSON_ONLY },
-    { ...opts, user: opts.user + JSON_ONLY + '\nYour previous reply could not be parsed as JSON. Start your reply with { and end it with }.', maxTokens: Math.max(opts.maxTokens || 0, 1500) },
-  ];
-  if (opts.model && opts.model !== settings.model) attempts.push({ ...attempts[1], model: settings.model });
-  let lastText = '';
-  for (const a of attempts) {
-    const { text, citations } = await callClaude(a);
-    lastText = text;
+  const first = await callClaude({ ...opts, user: opts.user + JSON_ONLY });
+  try { return withCites(parseJSON(first.text), first.citations); } catch { console.warn(`[Lumo] ${step}: reply not valid JSON${first.stop === 'max_tokens' ? ' (cut off)' : ''}. Repairing.`, first.text); }
+  if (first.text.includes('{')) {
     try {
-      const json = parseJSON(text);
-      if (citations.length && !json._citations) json._citations = citations;
-      return json;
-    } catch {
-      console.warn(`[Lumo] ${step}: reply was not JSON, retrying. Reply was:`, text);
-    }
+      const fixed = await callClaude({
+        system: 'You repair malformed or cut-off JSON. Output only valid JSON.',
+        user: `Return this as valid JSON only. Keep every complete item exactly as written; drop any item that was cut off mid-way and close all brackets.\n\n${first.text.slice(first.text.indexOf('{'))}`,
+        model: settings.fastModel, maxTokens: Math.min(16000, Math.max(2000, Math.ceil(first.text.length / 2.5))),
+      });
+      return withCites(parseJSON(fixed.text), first.citations);
+    } catch (e) { console.warn(`[Lumo] ${step}: repair failed`, e); }
   }
-  throw new Error(`${step}: the agent's reply wasn't in the expected format${lastText ? ` ("${lastText.slice(0, 80).replace(/\s+/g, ' ')}…")` : ''}. Try again.`);
+  if (opts.webSearch) throw new Error(`${step}: the agent's reply wasn't in the expected format. Try again.`);
+  const second = await callClaude({ ...opts, user: opts.user + JSON_ONLY + '\nStart your reply with { and end it with }.', model: opts.model && opts.model !== settings.model ? settings.model : opts.model, maxTokens: Math.max(opts.maxTokens || 0, 2000) });
+  try { return withCites(parseJSON(second.text), second.citations); }
+  catch { throw new Error(`${step}: the agent's reply wasn't in the expected format. Try again.`); }
 }
+function withCites(json, citations) { if (citations?.length && !json._citations) json._citations = citations; return json; }
 
 // ---------- Interest drill-down ----------
 export async function suggestInterests(path) {
@@ -140,7 +178,7 @@ export async function readLecture({ node, material, onLog, skipCoverage }) {
   onLog?.('Reading the material');
   const user = `Lesson node: "${node.title}" in ${node.code}.
 Course material (page markers like [p.3] show source pages):
-${material.text ? material.text.slice(0, 120000) : '(no material provided: Syllabus only mode, use only the node title and keep concepts general)'}
+${material.text ? material.text.slice(0, 80000) : '(no material provided: Syllabus only mode, use only the node title and keep concepts general)'}
 ${material.text && !skipCoverage ? `First judge whether this material actually covers THIS lesson's topic ("${node.title}"). Material about a different case, company, reading or week does not count, even from the same course. If it does not cover the topic, set covers_topic to false, explain in coverage_note what the files cover instead (one sentence), and return empty objectives and locked_facts.` : ''}
 Return JSON only:
 {"covers_topic": true, "coverage_note": "", "enough": true, "syllabus_only": ${material.text ? 'false' : 'true'},
@@ -150,23 +188,56 @@ Exactly 3 objectives if the material supports 3, otherwise fewer.`;
   return ask('Reading the lecture', { system, user, maxTokens: 4000 });
 }
 
+// Two cheap steps instead of one big one:
+// 1. plan: pick the best angles from the student's interests with no searching, and say exactly which facts each needs.
+// 2. research: search only for those facts (or reuse cached ones), with a small fixed search budget.
 export async function chooseAngle({ node, lecture, interests, recent = [], forceInterest, onLog }) {
   if (settings.demoMode) return mock.chooseAngle(forceInterest);
-  const system = await rules('00-core', 'interest-selection', 'lenses', 'research', 'fidelity', 'safety');
-  onLog?.('Weighing every level of your interests');
   const pool = forceInterest ? [forceInterest] : interests;
-  const user = `Lesson: "${node.title}" (${node.code}).
-Concepts and locked facts: ${JSON.stringify({ objectives: lecture.objectives, locked_facts: lecture.locked_facts })}
+  onLog?.('Weighing every level of your interests');
+  const plan = await ask('Planning the angle', {
+    system: await rules('00-core', 'interest-selection', 'lenses', 'safety'),
+    user: `Lesson: "${node.title}" (${node.code}).
+Concepts: ${JSON.stringify((lecture.objectives || []).map((o) => o.text))}
 Student interest paths (broad to specific): ${JSON.stringify(pool)}
 Angles used in recent lessons (avoid repeating): ${JSON.stringify(recent)}
-Do this: list candidates across every level of every path and every lens, shortlist the top 3 on fit, specificity and variety, research each with web search (find the specific facts the scenes would need, cite real sources), then choose one.
-Return JSON only:
-{"interest_path": [], "level": "", "entity": "", "lens": "the business | how it's made | the numbers | the people | inside it", "hook_entity": "", "why": "one sentence for the student",
- "fallback_used": 1,
- "candidates": [{"level": "", "entity": "", "lens": "", "fit": 0, "grounding": 0, "specificity": 0, "variety": 0, "kept": true, "note": ""}],
- "fact_sheet": [{"id": "w1", "entity": "", "lens": "", "text": "one sentence the source supports", "source_url": "", "source_title": "", "source_date": "", "quote": ""}],
- "avoid": ["plausible things that are NOT true in this world"]}`;
-  return ask('Choosing the angle', { system, user, maxTokens: 6000, webSearch: 8, onLog });
+Do NOT search. Using what you reliably know, score candidates across every level of every path and every lens, and return the best 2.
+For each, list at most 2 specific facts the scenes would need confirmed by a source, as short search queries.
+Return JSON: {"candidates": [{"interest_path": [], "level": "", "entity": "", "lens": "", "hook_entity": "", "why": "one sentence for the student", "fit": 0, "specificity": 0, "variety": 0, "fact_needs": ["short search query"]}], "also_considered": [{"level": "", "lens": "", "note": "why not"}]}`,
+    model: settings.fastModel, maxTokens: 1500,
+  });
+  const cands = (plan.candidates || []).slice(0, 2);
+  if (!cands.length) throw new Error('Planning the angle: no candidate angles came back. Try again.');
+  for (const c of cands) {
+    const cached = cachedFacts(c.entity, c.lens);
+    let sheet;
+    if (cached && cached.facts?.length >= 2) {
+      onLog?.(`Reusing saved facts about ${c.entity} (${c.lens}), no new searches`);
+      sheet = { fact_sheet: cached.facts, avoid: cached.avoid || [], grounded: true };
+    } else {
+      onLog?.(`Researching ${c.entity} · ${c.lens}`);
+      sheet = await ask('Researching', {
+        system: await rules('00-core', 'research', 'fidelity'),
+        user: `Confirm these facts about ${c.entity} for a lesson on "${node.title}" (${c.lens} lens): ${JSON.stringify(c.fact_needs || [])}.
+Search only for these. Stop as soon as they are confirmed. Prefer official sources, filings and established news.
+Return JSON: {"grounded": true, "fact_sheet": [{"id": "w1", "entity": "", "lens": "", "text": "one sentence the source supports", "source_url": "", "source_title": "", "source_date": "", "quote": "max 20 words"}], "avoid": ["plausible things that turned out NOT to be true"]}
+At most 4 facts. Set grounded to false if the key facts could not be confirmed.`,
+        maxTokens: 2500, webSearch: depth().searches, onLog,
+      });
+      if (sheet.grounded !== false && sheet.fact_sheet?.length) saveFacts(c.entity, c.lens, sheet.fact_sheet, sheet.avoid);
+    }
+    if (sheet.grounded !== false && sheet.fact_sheet?.length) {
+      return {
+        interest_path: c.interest_path || [], level: c.level, entity: c.entity, lens: c.lens, hook_entity: c.hook_entity || c.level, why: c.why,
+        fallback_used: cands.indexOf(c) + 1,
+        candidates: cands.map((x) => ({ level: x.level, entity: x.entity, lens: x.lens, fit: x.fit, grounding: x === c ? 5 : null, specificity: x.specificity, variety: x.variety, kept: x === c, note: '' }))
+          .concat((plan.also_considered || []).map((x) => ({ ...x, kept: false }))),
+        fact_sheet: sheet.fact_sheet, avoid: sheet.avoid || [],
+      };
+    }
+    onLog?.(`Couldn't confirm facts for ${c.entity}; trying the next angle`);
+  }
+  throw new Error("Couldn't find sourced facts for any angle on your interests. Try again, or add another interest.");
 }
 
 const LESSON_SCHEMA = `{
@@ -203,13 +274,13 @@ export async function verifyLesson({ lecture, angle, lesson, material, onLog }) 
   if (settings.demoMode) return { pass: true, blocking_failures: [], warnings: [] };
   const system = await rules('00-core', 'verification', 'fidelity');
   onLog?.('Independent check: course facts and world facts');
-  const user = `Course source (excerpt): ${material.text ? material.text.slice(0, 60000) : '(syllabus only)'}
+  const user = `Course source (excerpt): ${material.text ? material.text.slice(0, 15000) : '(syllabus only)'}
 Locked facts: ${JSON.stringify(lecture.locked_facts)}
 Fact sheet: ${JSON.stringify(angle.fact_sheet)}
 Avoid list: ${JSON.stringify(angle.avoid)}
 Lesson to check: ${JSON.stringify(lesson)}
 Return JSON only: {"pass": true, "blocking_failures": [{"card": "", "check": 0, "claim": "", "fix": ""}], "warnings": [{"card": "", "note": ""}]}`;
-  return ask('Checking the lesson', { system, user: user + '\nKeep each claim and fix under 25 words. If everything passes, return empty lists.', maxTokens: 6000, webSearch: 3, onLog });
+  return ask('Checking the lesson', { system, user: user + '\nKeep each claim and fix under 25 words. If everything passes, return empty lists.', maxTokens: 3000, webSearch: depth().verifySearch, onLog });
 }
 
 export async function swapTeachCard({ node, lecture, interestPath, recent, onLog }) {
