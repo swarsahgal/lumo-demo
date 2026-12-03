@@ -50,6 +50,24 @@ export const DEMO_SYLLABUS = {
 [p.3] Sessions 1-5: Tesla Motors and the PVA; generalizing to airlines; Crown Cork & Seal (Five Forces, then the Six Questions); What did Columbus really discover?
 [p.4] Sessions 6-14: Uber and the value stick; dating apps and creating value; Intel and complements; vertical competition (movie theaters); horizontal competition; Coors; Airborne Express; review.`,
 };
+// Every course's syllabus, attached on the syllabus step, with what the reading step pulls
+// from it: the course name and graded items (Advanced Strategic Analysis also gets its sessions).
+const A = (name, weight, page, type = '') => ({ name, type, date: '', week: '', weight, page });
+const syl = (name, summary) => ({ name, text: `[p.1] ${summary}` });
+export const DEMO_SYLLABI = {
+  'NBAY 5975': { file: DEMO_SYLLABUS, meta: DEMO_META },
+  'NBAY 6080': { file: syl('Syllabus for NBAY 6080 Building Entrepreneurial Ventures (2026FA).pdf', 'Building Entrepreneurial Ventures. Grading: class participation 50%, case notes and reflection 20%, final business plan 30%.'),
+    meta: { title: 'Building Entrepreneurial Ventures', assessments: [A('Class participation', '50%', 'p. 2', 'participation'), A('Case notes and reflection', '20%', 'p. 2'), A('Final business plan', '30%', 'p. 2')] } },
+  'TECHIE 5310': { file: syl('Syllabus for TECHIE 5310 Business Fundamentals (2026FA).pdf', 'Business Fundamentals. Grading: attendance 10%, class participation 40%, five quizzes 20%, module takeaways 30%.'),
+    meta: { title: 'Business Fundamentals', assessments: [A('Punctual attendance', '10%', 'p. 3', 'participation'), A('Class participation', '40%', 'p. 4', 'participation'), A('Quiz (five, multiple choice)', '20%', 'p. 4'), A('Module takeaways', '30%', 'p. 4')] } },
+  'TECH 5900': { file: syl('Syllabus for TECH 5900 Product Studio (2026FA).pdf', 'Product Studio. Grading: milestones 37.5%, maker days 37.5%, attendance and engagement 25%.'),
+    meta: { title: 'Product Studio', assessments: [A('Milestone reviews', '37.5%', 'p. 5'), A('Maker Day', '37.5%', 'p. 5'), A('Attendance and engagement', '25%', 'p. 6', 'participation')] } },
+  'NBAY 6170': { file: syl('Syllabus for NBAY 6170 Designing & Building AI Solutions (2026FA).pdf', 'Designing and Building AI Solutions. Grading: participation 30%, individual homework 20%, capstone term project 50%.'),
+    meta: { title: 'Designing and Building AI Solutions', assessments: [A('Class participation', '30%', 'p. 14', 'participation'), A('Individual homework', '20%', 'p. 14'), A('Capstone term project', '50%', 'p. 14')] } },
+  'DESIGN 8131': { file: syl('Syllabus for DESIGN 8131 Specialization Project I (2026FA).pdf', 'Specialization Project I. Weekly studio work toward a design manifesto.'),
+    meta: { title: 'Specialization Project I', assessments: [] } },
+};
+
 // Course files, attached to the sessions they cover. Short outlines only.
 export const DEMO_FILES = [
   { name: 'NBAY5795Intro23.pdf', sessions: [1, 5], text: '[p.4] General learning principles: the Columbus principle and the Lego principle.\n[p.7] The three strategic problems: create value, protect it from horizontal competitors, protect it from vertical competitors.' },

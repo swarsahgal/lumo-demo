@@ -1,9 +1,9 @@
-import { esc, icon, LOGO, setupHeader, toast } from './ui.js?v=202612030351';
-import { parseICS, groupByCourse, daysBetween, fmtDate, classify } from './ics.js?v=202612030351';
-import { extractText, markParts } from './files.js?v=202612030351';
-import * as api from './api.js?v=202612030351';
-import { settings } from './api.js?v=202612030351';
-import { DEMO_CODE, DEMO_TITLE, DEMO_TODAY, DEMO_META, DEMO_SYLLABUS, DEMO_FILES } from './demo-data.js?v=202612030351';
+import { esc, icon, LOGO, setupHeader, toast } from './ui.js?v=202612030357';
+import { parseICS, groupByCourse, daysBetween, fmtDate, classify } from './ics.js?v=202612030357';
+import { extractText, markParts } from './files.js?v=202612030357';
+import * as api from './api.js?v=202612030357';
+import { settings } from './api.js?v=202612030357';
+import { DEMO_CODE, DEMO_TITLE, DEMO_TODAY, DEMO_META, DEMO_SYLLABUS, DEMO_FILES, DEMO_SYLLABI } from './demo-data.js?v=202612030357';
 
 const $app = document.getElementById('app');
 const VERSION = new URL(import.meta.url).searchParams.get('v') || 'dev';
@@ -1326,19 +1326,39 @@ async function runSemester() {
   log(`Parsed ${ev.length} calendar items across ${cl.length} courses`);
   p.ics = 'done'; p.nIcs = `${ev.length} deadlines`; render();
   const withSyl = cl.filter((c) => (S.syllabi[c.code] || []).length);
-  if (!withSyl.length) { p.syl = 'done'; p.nSyl = 'none added'; log('No syllabi: using the calendar alone'); }
-  else if (settings.demoMode) {
+  if (S.demo && settings.demoMode) {
+    // Demo: Advanced Strategic Analysis is read in full (pre-read for the demo); other courses get their names only.
     p.syl = 'run'; render();
+    const titles = await fetch('data/sample-courses.json').then((r) => r.json()).catch(() => ({}));
+    const pause = () => new Promise((r) => setTimeout(r, 500));
     let ok = 0;
-    for (const c of withSyl) {
-      const prev = S.courses.find((x) => sameCourse(x.code, c.code));
-      if (prev && prev.sig === sigOf(S.syllabi[c.code])) {
-        await new Promise((r) => setTimeout(r, 500));
-        log(`Read the ${c.code} syllabus: ${prev.title || ''} · ${sessionsOf(prev).length} sessions · ${(prev.assessments || []).length} graded items (preloaded for the demo)`);
-        ok++; p.nSyl = `${ok} of ${withSyl.length}`; render();
-      } else log(`${c.code}: demo mode can't read a new syllabus. Turn demo mode off in Settings to read it live.`);
+    for (const c of withSyl.filter((x) => !sameCourse(x.code, DEMO_CODE))) {
+      await pause();
+      const d = demoSyllabus(c.code);
+      if (d) {
+        S.courses = S.courses.filter((x) => !sameCourse(x.code, c.code)).concat([{ code: c.code, sig: sigOf(S.syllabi[c.code]), v: SYLLABUS_V, ...structuredClone(d.meta) }]);
+        (S.courseTitles ||= {})[c.code] ||= d.meta.title;
+        log(`Read the ${c.code} syllabus: ${d.meta.title} · ${d.meta.assessments.length ? `${d.meta.assessments.length} graded items` : 'no grade weights listed'}`);
+      } else {
+        const t = (titles[c.code] || {}).title; if (t) (S.courseTitles ||= {})[c.code] ||= t;
+        log(`Read the ${c.code} syllabus: ${t || 'course name not found'} (demo mode reads the course name only)`);
+      }
+      ok++; p.nSyl = `${ok} of ${withSyl.length}`; render();
     }
-    p.syl = 'done';
+    await pause();
+    const d = applyDemoCourse();
+    if (d) {
+      log(`Read the ${d.code} syllabus${d.preloaded ? ' (preloaded for the demo)' : ''}: ${d.meta.title} · ${sessionsOf(d.meta).length} sessions · ${(d.meta.assessments || []).length} graded items`);
+      log(`${d.code}: attached ${DEMO_FILES.length} course files to the sessions they cover`);
+    } else log(`${DEMO_CODE} isn't in this calendar, so the demo lessons won't appear. Upload the demo calendar.`);
+    p.nSyl = `${withSyl.length + (d && d.preloaded ? 1 : 0)} read`;
+    p.syl = 'done'; save();
+  }
+  else if (!withSyl.length) { p.syl = 'done'; p.nSyl = 'none added'; log('No syllabi: using the calendar alone'); }
+  else if (settings.demoMode) {
+    p.syl = 'err';
+    p.error = 'Demo mode is on, so the agent did not read your syllabi. Turn demo mode off in Settings (with your API key added), then go Back and Continue to read them.';
+    log('Demo mode: syllabi skipped');
   } else {
     p.syl = 'run'; render();
     let ok = 0; const failed = [];
@@ -1390,6 +1410,7 @@ async function handleFiles(kind, files, code, node) {
     const f = files[0]; if (!f) return;
     S.icsText = await f.text(); S.icsName = f.name; S.sampleCourses = null; T.semester = null;
     if (!parseICS(S.icsText).length) toast('No events found in that file.');
+    attachDemoSyllabi();
     save(); render();
   } else if (kind === 'matfile') {
     toast('Reading…'); await addMaterials(code, files); render();
@@ -1456,7 +1477,7 @@ $app.addEventListener('click', async (e) => {
   if (a === 'demoBack') return demoBack();
   if (a === 'go') { if (d.to === 'reading') T.semester = null; return go(d.to); }
   if (a === 'rmSyl') { (S.syllabi[d.code] || []).splice(+d.i, 1); S.courses = S.courses.filter((x) => x.code !== d.code); T.semester = null; save(); return render(); }
-  if (a === 'sampleIcs') { await loadSample(); return render(); }
+  if (a === 'sampleIcs') { await loadSample(); attachDemoSyllabi(); save(); return render(); }
   if (a === 'minutes') { S.minutes = +d.m; save(); return render(); }
   if (a === 'rmMat') { S.materials[d.code].splice(+d.i, 1); save(); return render(); }
   // Removing a file from a lesson: if it also covers other sessions, only unlink it from this one.
@@ -1563,17 +1584,33 @@ function pasteModal(code) {
 async function startDemo() {
   settings.demoMode = true;
   if (!S.demo && (S.icsText || S.courses.length || Object.keys(S.lessons || {}).length)) localStorage.setItem('lumo.livebackup', JSON.stringify(S));
-  const [ics, courses] = await Promise.all([fetch('data/sample-fall-2026.ics').then((r) => r.text()), fetch('data/sample-courses.json').then((r) => r.json())]);
-  S = { ...blank(), demo: true, icsText: ics, icsName: 'lumo-demo-fall-2026.ics', sampleCourses: courses, today: DEMO_TODAY, interests: [],
-    syllabi: { [DEMO_CODE]: [{ ...DEMO_SYLLABUS }] }, courseTitles: { [DEMO_CODE]: DEMO_TITLE }, selectedCourse: DEMO_CODE };
-  S.courses = [{ code: DEMO_CODE, sig: sigOf(S.syllabi[DEMO_CODE]), v: SYLLABUS_V, ...structuredClone(DEMO_META) }];
+  S = { ...blank(), demo: true, today: DEMO_TODAY };
   T = {};
-  const c = courseList().find((x) => sameCourse(x.code, DEMO_CODE));
+  save(); go('canvas');
+}
+// Once the calendar is in: Advanced Strategic Analysis gets its syllabus read (the one you
+// uploaded, or the preloaded copy if you skipped it) and its course decks attached to the
+// sessions they cover. Returns the course, or null if the calendar doesn't have it.
+// Demo: every course's syllabus is preloaded on the syllabus step once the calendar is in.
+const demoSyllabus = (code) => Object.entries(DEMO_SYLLABI).find(([k]) => sameCourse(k, code))?.[1] || null;
+function attachDemoSyllabi() {
+  if (!(S.demo && settings.demoMode)) return;
+  for (const c of courseList()) { const d = demoSyllabus(c.code); if (d && !(S.syllabi[c.code] || []).length) S.syllabi[c.code] = [{ ...d.file }]; }
+}
+function applyDemoCourse() {
+  const c0 = courseList().find((x) => sameCourse(x.code, DEMO_CODE)); if (!c0) return null;
+  const code = c0.code;
+  const preloaded = !(S.syllabi[code] || []).length;
+  if (preloaded) S.syllabi[code] = [{ ...DEMO_SYLLABUS }];
+  S.courses = S.courses.filter((x) => !sameCourse(x.code, code)).concat([{ code, sig: sigOf(S.syllabi[code]), v: SYLLABUS_V, ...structuredClone(DEMO_META) }]);
+  (S.courseTitles ||= {})[code] ||= DEMO_TITLE;
+  const c = courseList().find((x) => x.code === code);
   const bySession = new Map([...(c?.events || []), ...(c?.extras || [])].filter((e) => e.session && e.sessionNo).map((e) => [e.sessionNo, e.uid]));
-  S.materials[c?.code || DEMO_CODE] = DEMO_FILES.map((f) => ({ name: f.name, text: f.text, nodes: f.sessions.map((n) => bySession.get(String(n))).filter(Boolean), pagesV: PAGEMAP_V }));
-  if (c) S.selectedCourse = c.code;
-  // Interests are picked live in the demo; the lessons still follow the gaming cases.
-  save(); go('interests');
+  const have = new Set((S.materials[code] || []).map((f) => f.name));
+  S.materials[code] = (S.materials[code] || []).concat(DEMO_FILES.filter((f) => !have.has(f.name))
+    .map((f) => ({ name: f.name, text: f.text, nodes: f.sessions.map((n) => bySession.get(String(n))).filter(Boolean), pagesV: PAGEMAP_V })));
+  S.selectedCourse = code;
+  return { code, preloaded, meta: S.courses[S.courses.length - 1] };
 }
 function leaveDemo() {
   const b = localStorage.getItem('lumo.livebackup');
