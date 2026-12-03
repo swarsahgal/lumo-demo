@@ -80,18 +80,34 @@ export function parseJSON(text) {
   let s = fence ? fence[1] : text;
   const a = s.indexOf('{'); const b = s.lastIndexOf('}');
   if (a < 0 || b < 0) throw new Error('The agent did not return JSON. Try again.');
-  return JSON.parse(s.slice(a, b + 1));
+  const raw = s.slice(a, b + 1);
+  try { return JSON.parse(raw); }
+  catch { return JSON.parse(raw.replace(/[\u201C\u201D]/g, '"').replace(/,\s*([}\]])/g, '$1')); }
 }
 
+const JSON_ONLY = '\n\nReply with ONLY the JSON object. No prose before or after it, no markdown headings.';
+
+// Ask for JSON; if the reply isn't valid JSON, retry once with a stricter instruction,
+// then once more on the main model if a faster model was used.
 async function ask(step, opts) {
-  const { text, citations } = await callClaude(opts);
-  try {
-    const json = parseJSON(text);
-    if (citations.length && !json._citations) json._citations = citations;
-    return json;
-  } catch (e) {
-    throw new Error(`${step}: ${e.message}`);
+  const attempts = [
+    { ...opts, user: opts.user + JSON_ONLY },
+    { ...opts, user: opts.user + JSON_ONLY + '\nYour previous reply could not be parsed as JSON. Start your reply with { and end it with }.', maxTokens: Math.max(opts.maxTokens || 0, 1500) },
+  ];
+  if (opts.model && opts.model !== settings.model) attempts.push({ ...attempts[1], model: settings.model });
+  let lastText = '';
+  for (const a of attempts) {
+    const { text, citations } = await callClaude(a);
+    lastText = text;
+    try {
+      const json = parseJSON(text);
+      if (citations.length && !json._citations) json._citations = citations;
+      return json;
+    } catch {
+      console.warn(`[Lumo] ${step}: reply was not JSON, retrying. Reply was:`, text);
+    }
   }
+  throw new Error(`${step}: the agent's reply wasn't in the expected format${lastText ? ` ("${lastText.slice(0, 80).replace(/\s+/g, ' ')}…")` : ''}. Try again.`);
 }
 
 // ---------- Interest drill-down ----------
@@ -102,7 +118,7 @@ export async function suggestInterests(path) {
 Suggest the next, more specific level. If the last item is already very specific, infer its parent levels.
 Return JSON only:
 {"declined": false, "decline_message": "", "parents": ["broader levels to prepend if the typed item was specific, else empty"], "label": "short question for this level, e.g. which genre?", "options": ["3 to 5 real options"], "is_leaf": false}`;
-  return ask('Interest suggestions', { system, user, model: settings.fastModel, maxTokens: 600 });
+  return ask('Interest suggestions', { system, user, model: settings.fastModel, maxTokens: 1000 });
 }
 
 // ---------- Syllabi (one per course, course already known from Canvas) ----------

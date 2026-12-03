@@ -713,6 +713,7 @@ async function pickInterest(levelIdx, opt) {
 }
 async function fetchNext() {
   const d = T.drill;
+  d.declined = null;
   try {
     const r = await api.suggestInterests(d.path);
     if (r.declined) { d.declined = r.decline_message || 'Lumo can\'t use that one. Try another interest.'; d.path.pop(); }
@@ -720,7 +721,7 @@ async function fetchNext() {
       if (r.parents?.length && d.path.length === 1) { d.path = [...r.parents, ...d.path]; d.labels = [...r.parents.map(() => 'Inferred'), ...d.labels]; d.options = [...r.parents.map((p) => [p]), ...d.options]; }
       d.next = r.is_leaf || !r.options?.length ? null : { label: r.label, options: r.options };
     }
-  } catch (e) { toast(e.message); d.next = null; }
+  } catch (e) { d.next = null; d.declined = 'Couldn\'t get suggestions just now. You can keep this interest as it is, or type something more specific.'; console.warn(e); }
   d.loading = false; render();
 }
 function pasteModal(code) {
