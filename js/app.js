@@ -1,8 +1,8 @@
-import { esc, icon, LOGO, setupHeader, toast } from './ui.js?v=202612030243';
-import { parseICS, groupByCourse, daysBetween, fmtDate, classify } from './ics.js?v=202612030243';
-import { extractText, markParts } from './files.js?v=202612030243';
-import * as api from './api.js?v=202612030243';
-import { settings } from './api.js?v=202612030243';
+import { esc, icon, LOGO, setupHeader, toast } from './ui.js?v=202612030249';
+import { parseICS, groupByCourse, daysBetween, fmtDate, classify } from './ics.js?v=202612030249';
+import { extractText, markParts } from './files.js?v=202612030249';
+import * as api from './api.js?v=202612030249';
+import { settings } from './api.js?v=202612030249';
 
 const $app = document.getElementById('app');
 const VERSION = new URL(import.meta.url).searchParams.get('v') || 'dev';
@@ -402,6 +402,7 @@ const VIEWS = {
   },
 
   tree() { return appShell(treeView()); },
+  insights() { return appShell(insightsView()); },
   building() { return buildingView(); },
   concept() { return conceptView(); },
   lesson() { return lessonView(); },
@@ -435,6 +436,7 @@ function appShell(inner) {
       <div class="row" style="justify-content:space-between;font-size:12px"><span class="mut">${S.xp} XP</span><span class="mut">${S.cards.length} cards</span></div></div>
     <nav class="col" style="gap:4px" aria-label="Main">
       <button class="navlink ${S.view === 'tree' ? 'on' : ''}" data-act="go" data-to="tree">${icon('tree', 18, S.view === 'tree' ? '#5B8CFF' : undefined)}Skill trees</button>
+      <button class="navlink ${S.view === 'insights' ? 'on' : ''}" data-act="go" data-to="insights">${icon('chart', 18, S.view === 'insights' ? '#5B8CFF' : undefined)}Insights</button>
       <button class="navlink" data-act="go" data-to="interests">${icon('game', 18)}Interests</button>
       <button class="navlink" data-act="go" data-to="materials">${icon('file', 18)}Course materials</button>
       <button class="navlink" data-act="settings">${icon('gear', 18)}Settings</button></nav>
@@ -445,9 +447,9 @@ function appShell(inner) {
 const dayWord = (n) => (n <= 0 ? 'today' : n === 1 ? 'tomorrow' : `in ${n} days`);
 
 // ---------------- Skill tree ----------------
-function nodesFor(c, limit = 10) {
-  const extra = (c.extras || []).filter((e) => e.date >= startOfDay(today()));
-  const list = [...c.upcoming, ...extra].sort((a, b) => a.date - b.date).slice(0, limit).map((e) => ({
+function nodesFor(c, limit = 10, past = false) {
+  const extra = (c.extras || []).filter((e) => past || e.date >= startOfDay(today()));
+  const list = [...(past ? c.events : c.upcoming), ...extra].sort((a, b) => a.date - b.date).slice(0, limit).map((e) => ({
     kind: '', sessionNo: '', sessionTitle: '', case: '', industry: '', prep: [], covers: [], forTitle: '',
     topicPages: [], topicWeek: null, weight: '', sylPage: '', conflict: '',
     ...e, id: e.uid, code: c.code, date: e.date.toISOString(), topics: e.topics || [], session: !!e.session, fromSyllabus: !!e.fromSyllabus, approx: !!e.approx }));
@@ -543,6 +545,84 @@ function planView(cl) {
     + '<p class="mut" style="max-width:640px">Every lesson across your courses, in the order you need them: each one before its class, reviews before the graded work they prepare you for. The path lights up as you clear it.</p></div>'
     + (lessons.length ? '<div class="col" style="gap:8px;min-width:220px"><div class="row" style="justify-content:space-between"><strong>' + done + ' of ' + lessons.length + ' cleared</strong><span class="mut" style="font-size:13px">About ' + perWeek + ' min a week</span></div><div class="pbar" style="--glow:' + glow + '"><span style="width:' + pct + '%"></span></div></div>' : '') + '</div>'
     + (rows ? '<ol class="ppath" style="--glow:' + glow + '">' + rows + '</ol>' : '<section class="card pad"><p class="mut">Nothing due in the next few weeks.</p></section>') + '</main>';
+}
+// ---- Insights: progress across classes, which classes need focus, and which material to revisit.
+const DAY = 864e5;
+const pctOf = (a, b) => (b ? Math.round((a / b) * 100) : 0);
+function analyzeCourse(c) {
+  const t0 = startOfDay(today()); const soon = new Date(t0.getTime() + 14 * DAY);
+  const nodes = nodesFor(c, 1000, true);
+  const lessons = nodes.filter((n) => n.type === 'lesson');
+  const past = lessons.filter((n) => new Date(n.date) < t0);
+  const dueSoon = lessons.filter((n) => new Date(n.date) >= t0 && new Date(n.date) <= soon);
+  const sofar = [...past, ...dueSoon];
+  const cleared = sofar.filter((n) => S.cleared[n.id]).length;
+  const behind = past.filter((n) => !S.cleared[n.id] && new Date(n.date) >= new Date(t0.getTime() - 28 * DAY));
+  const results = Object.entries(S.results || {}).filter(([, r]) => r.code === c.code);
+  let tries = 0, first = 0;
+  for (const [, r] of results) for (const st of Object.values(r.concepts)) { tries += st.tries; first += st.firstTry; }
+  const acc = tries >= 3 ? first / tries : null;
+  const explained = results.map(([, r]) => r.explain).filter(Boolean);
+  const exCovered = explained.reduce((s, e) => s + e.covered, 0), exTotal = explained.reduce((s, e) => s + e.total, 0);
+  // Next graded item and how many of the lessons leading up to it are cleared.
+  const cp = nodes.find((n) => n.type !== 'lesson' && n.type !== 'marker' && new Date(n.date) >= t0);
+  const lead = cp ? lessons.filter((n) => new Date(n.date) <= new Date(cp.date) && new Date(n.date) >= new Date(t0.getTime() - 28 * DAY)) : [];
+  const ready = lead.filter((n) => S.cleared[n.id]).length;
+  const days = cp ? daysBetween(today(), new Date(cp.date)) : null;
+  const weight = cp ? +((String(cp.weight || '').match(/(\d+(?:\.\d+)?)\s*%/) || [])[1] || 0) : 0;
+  // Focus score: an unprepared graded item that's close and heavy counts most, then weak answers, then missed classes.
+  const gap = lead.length ? 1 - ready / lead.length : 0;
+  const urgency = days == null ? 0 : days <= 7 ? 1 : days <= 14 ? 0.6 : days <= 21 ? 0.3 : 0.1;
+  const score = Math.round(Math.min(100, 50 * gap * urgency * (1 + weight / 50) + (acc != null ? 30 * (1 - acc) : 0) + (exTotal ? 15 * (1 - exCovered / exTotal) : 0) + 20 * Math.min(1, behind.length / 4)));
+  const reasons = [];
+  if (cp && lead.length && gap > 0 && days <= 21) reasons.push(`${lead.length - ready} of ${lead.length} lessons before ${shortName(cp.title)} still to clear (${dayWord(days)}${weight ? `, ${weight}% of your grade` : ''})`);
+  if (acc != null && acc < 0.75) reasons.push(`Right first time on ${pctOf(first, tries)}% of questions`);
+  if (exTotal && exCovered < exTotal) reasons.push(`Explanations covered ${exCovered} of ${exTotal} core learnings`);
+  if (behind.length) reasons.push(`${behind.length} recent class${behind.length === 1 ? '' : 'es'} not studied yet`);
+  // Material to revisit: concepts answered wrong first time or left out of an explanation, then classes not studied.
+  const weak = [];
+  for (const [id, r] of results) for (const st of Object.values(r.concepts)) {
+    const miss = st.tries - st.firstTry;
+    if (!miss && !st.missedExplain) continue;
+    weak.push({ id, lesson: r.title, name: st.name, page: st.page, w: (st.tries ? miss / st.tries : 0) + (st.missedExplain ? 0.6 : 0),
+      why: [miss ? `Right first time on ${st.firstTry} of ${st.tries} question${st.tries === 1 ? '' : 's'}` : '', st.missedExplain ? 'Missing from your explanation' : ''].filter(Boolean).join(' · ') });
+  }
+  weak.sort((a, b) => b.w - a.w);
+  const status = score >= 40 ? 'focus' : score >= 20 ? 'watch' : 'ok';
+  return { c, lessons: sofar.length, cleared, behind, dueSoon: dueSoon.filter((n) => !S.cleared[n.id]), acc, tries, first, exCovered, exTotal, cp, lead: lead.length, ready, days, weight, score, status, reasons, weak };
+}
+const STATUS = { focus: ['Needs focus', 'warn', '#FFB547'], watch: ['Keep an eye on it', 'blue', '#7FA6FF'], ok: ['On track', 'green', '#3BE08A'] };
+function insightsView() {
+  const cl = courseList();
+  if (!cl.length) return `<main class="main"><h1>Insights</h1><p class="mut">Add your calendar first.</p></main>`;
+  const all = cl.map(analyzeCourse).sort((a, b) => b.score - a.score);
+  const sel = all.find((a) => a.c.code === S.insightCourse) || all[0];
+  const tot = all.reduce((s, a) => ({ l: s.l + a.lessons, c: s.c + a.cleared, t: s.t + a.tries, f: s.f + a.first }), { l: 0, c: 0, t: 0, f: 0 });
+  const tile = (label, value, sub) => `<div class="c2 pad-s col" style="gap:2px;flex:1 1 160px"><span class="mut" style="font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase">${label}</span><strong class="d" style="font-size:28px">${value}</strong><span class="mut" style="font-size:12px">${sub}</span></div>`;
+  const bar = (p, color) => `<div class="bar" style="height:8px"><div class="fill" style="width:${p}%;background:${color}"></div></div>`;
+  const courseCard = (a) => { const [label, cls, color] = STATUS[a.status];
+    return `<li class="c2 pad-s col inscourse ${a === sel ? 'on' : ''}" style="gap:8px">
+      <div class="row" style="justify-content:space-between;flex-wrap:nowrap"><button class="planmain" data-act="insCourse" data-code="${esc(a.c.code)}"><strong>${esc(a.c.code)}</strong><span class="mut">${esc(a.c.title || '')}</span></button><span class="tag ${cls}" style="white-space:nowrap">${label}</span></div>
+      <div class="row" style="gap:10px;flex-wrap:nowrap"><div style="flex:1">${bar(pctOf(a.cleared, a.lessons), color)}</div><span class="mut" style="font-size:12px;white-space:nowrap">${a.cleared} of ${a.lessons} cleared so far</span></div>
+      ${a.reasons.length ? `<ul class="insreasons">${a.reasons.map((r) => `<li>${esc(r)}</li>`).join('')}</ul>` : `<span class="mut" style="font-size:13px">Nothing behind, and your answers are solid.</span>`}</li>`; };
+  const s = sel;
+  const row = (title, sub, why, id, btn) => `<li class="insrow"><div class="col" style="gap:2px;flex:1;min-width:0"><strong style="font-size:15px">${esc(title)}</strong><span class="mut" style="font-size:13px">${sub}</span>${why ? `<span class="warn" style="font-size:13px;font-weight:600">${esc(why)}</span>` : ''}</div><button class="btn sec sm" data-act="startLesson" data-id="${esc(id)}">${icon('play', 14)}${btn}</button></li>`;
+  const weakRows = s.weak.slice(0, 8).map((w) => row(w.name, `${esc(w.lesson)}${w.page ? ' · ' + esc(w.page) : ''}`, w.why, w.id, 'Replay')).join('');
+  const behindRows = s.behind.map((n) => row(n.title, `${n.kind === 'class' ? 'Class prep' : 'Lesson'} · class was ${fmtDate(new Date(n.date))}`, '', n.id, 'Start')).join('');
+  const soonRows = s.dueSoon.slice(0, 5).map((n) => row(n.title, `${n.kind === 'review' ? 'Review' : n.kind === 'class' ? 'Class prep' : 'Lesson'} · do it by ${fmtDate(new Date(n.date))}${!settings.demoMode && !hasNotes(n) && !cachedLesson(n.id) ? ' · <span class="warn">needs notes</span>' : ''}`, '', n.id, 'Start')).join('');
+  return `<main class="main" style="max-width:1100px">
+    <div class="col" style="gap:4px"><span class="tag">All courses</span><h1>Insights</h1><p class="mut" style="max-width:680px">How you're doing in each class, which ones need focus now, and the material to go back over. Built from the lessons you've played and your calendar.</p></div>
+    <div class="row" style="gap:12px">${tile('Lessons cleared', `${tot.c}<span class="mut" style="font-size:16px"> / ${tot.l}</span>`, 'lessons due by two weeks from now')}${tile('Right first time', tot.t >= 3 ? pctOf(tot.f, tot.t) + '%' : '–', tot.t ? `${tot.f} of ${tot.t} questions` : 'Play a lesson to see this')}${tile('Needs focus', all.filter((a) => a.status === 'focus').length, 'classes')}${tile('XP', S.xp, `${S.cards.length} card${S.cards.length === 1 ? '' : 's'} collected`)}</div>
+    <div class="row" style="align-items:flex-start;gap:22px">
+      <section class="col" style="flex:1 1 340px;gap:10px" aria-label="Where to focus"><h2>Where to focus</h2><ol class="inslist">${all.map(courseCard).join('')}</ol></section>
+      <section class="card pad col" style="flex:1.4 1 420px;gap:16px" aria-label="What to revisit in ${esc(s.c.code)}">
+        <div class="col" style="gap:4px"><span class="tag blue">${esc(s.c.code)}</span><h2>What to revisit</h2>
+          ${s.cp ? `<span class="mut" style="font-size:14px">Next graded: <strong style="color:#EEF2FF">${esc(s.cp.title)}</strong> · ${fmtDate(new Date(s.cp.date))} · ${dayWord(s.days)} · ${s.ready} of ${s.lead} lessons ready</span>` : ''}</div>
+        ${weakRows ? `<div class="col" style="gap:8px"><span class="lbl">Concepts that tripped you up</span><ul class="inslist">${weakRows}</ul></div>` : `<p class="mut" style="font-size:14px">${s.tries ? 'No weak spots in the lessons you\'ve played.' : 'Play a lesson in this class to see which concepts need more work.'}</p>`}
+        ${behindRows ? `<div class="col" style="gap:8px"><span class="lbl">Classes you haven't studied yet</span><ul class="inslist">${behindRows}</ul></div>` : ''}
+        ${soonRows ? `<div class="col" style="gap:8px"><span class="lbl">Coming up in the next two weeks</span><ul class="inslist">${soonRows}</ul></div>` : ''}
+        <button class="btn sec sm" style="align-self:flex-start" data-act="planOpen" data-code="${esc(s.c.code)}" data-id="">Open the ${esc(s.c.code)} skill tree</button>
+      </section></div></main>`;
 }
 // Small line under a node: checkpoint, weight, date ("week of" when the syllabus gave only a week).
 function nodeMeta(n) {
@@ -727,7 +807,7 @@ async function mapFiles(code, onLog) {
 const lessonTitle = (code, id) => (lessonsOf(code).find((l) => l.id === id) || {}).title || 'a lesson';
 function cachedLesson(id) { const c = (S.lessons || {})[id]; return c && c.lesson && c.lecture && c.angle ? c : null; }
 function currentNode() {
-  for (const c of courseList()) for (const n of nodesFor(c, 200)) if (n.id === T.nodeId) return n;
+  for (const c of courseList()) for (const n of nodesFor(c, 1000, true)) if (n.id === T.nodeId) return n;
   return null;
 }
 function materialFor(n) {
@@ -1030,6 +1110,7 @@ function onCheck() {
   if (P.sel === q.answer) {
     const gain = cur.kind === 'boss' ? XP.boss : P.retried ? XP.retry : XP.item;
     P.xp += gain; P.state = 'right';
+    recordItem(cur, !P.retried);
   } else { P.state = 'wrong'; P.retried = true; P.hint = Math.max(P.hint, 1); P.sel = null; }
   render();
 }
@@ -1070,6 +1151,7 @@ async function submitExplanation() {
     const earned = new Set(P.earned || []);
     for (const r of g.points || []) if (r.covered && R.points.some((p) => p.id === r.id) && !earned.has(r.id)) { earned.add(r.id); P.xp += per; }
     P.earned = [...earned]; P.grade = g; P.tries = (P.tries || 0) + 1;
+    recordExplain(R, earned);
     T.pipe.play = { i: P.i, xp: P.xp }; save();
   } catch (e) { toast(e.message); }
   P.grading = false; render();
@@ -1100,6 +1182,27 @@ function onNext() {
   if (P.i >= P.seq.length) return finishLesson();
   T.pipe.play = { i: P.i, xp: P.xp }; save();
   render(); window.scrollTo(0, 0);
+}
+// ---- Results, for Insights: how each concept went (first-try answers, explain-it learnings).
+function resultFor() {
+  const n = currentNode(); if (!n) return null;
+  S.results ||= {};
+  return (S.results[n.id] ||= { code: n.code, title: n.title, date: n.date, concepts: {}, boss: { right: 0, total: 0 }, explain: null });
+}
+function conceptStat(r, c) { return (r.concepts[c.id || c.name] ||= { name: c.name || 'Concept', page: c.source_page || '', tries: 0, firstTry: 0, missedExplain: false }); }
+function recordItem(cur, firstTry) {
+  const r = resultFor(); if (!r) return;
+  r.at = new Date().toISOString();
+  if (cur.kind === 'boss') { r.boss.total++; if (firstTry) r.boss.right++; }
+  else { const st = conceptStat(r, T.pipe.lesson.concepts[cur.ci]); st.tries++; if (firstTry) st.firstTry++; }
+  save();
+}
+function recordExplain(R, earned) {
+  const r = resultFor(); if (!r) return;
+  const L = T.pipe.lesson;
+  r.explain = { covered: earned.size, total: R.points.length, missing: R.points.filter((p) => !earned.has(p.id)).map((p) => p.learning) };
+  for (const p of R.points) { const c = L.concepts.find((x) => x.id === p.concept); if (c) conceptStat(r, c).missedExplain = !earned.has(p.id); }
+  r.at = new Date().toISOString(); save();
 }
 function finishLesson() {
   const P = T.play; const L = T.pipe.lesson; const n = currentNode();
@@ -1319,7 +1422,8 @@ $app.addEventListener('click', async (e) => {
   if (a === 'fmt') { S.formats = S.formats.includes(d.t) ? S.formats.filter((x) => x !== d.t) : [...S.formats, d.t]; save(); return render(); }
   if (a === 'course') { S.selectedCourse = d.code; S.selectedNode = null; save(); return render(); }
   if (a === 'node') { S.selectedNode = d.id; save(); return render(); }
-  if (a === 'planOpen') { S.selectedCourse = d.code; S.selectedNode = d.id; save(); render(); window.scrollTo(0, 0); return; }
+  if (a === 'planOpen') { S.selectedCourse = d.code; S.selectedNode = d.id || null; return go('tree'); }
+  if (a === 'insCourse') { S.insightCourse = d.code; save(); return render(); }
   if (a === 'startLesson') return startLesson(d.id);
   if (a === 'retryPipe') { T.pipe.started = false; T.pipe.error = null; plog('Retrying from the step that failed'); return render(); }
   if (a === 'rmObj') { T.pipe.lecture.objectives.splice(+d.i, 1); return render(); }
