@@ -1,6 +1,6 @@
 // Claude API client and the Lumo lesson pipeline.
 // Calls go straight from the browser with the student's own key (demo only).
-import * as mock from './mock.js?v=202612030143';
+import * as mock from './mock.js?v=202612030146';
 
 const API = 'https://api.anthropic.com/v1/messages';
 const ruleCache = {};
@@ -239,6 +239,24 @@ Return JSON only:
  "assessments": [{"name": "", "type": "quiz | exam | assignment | project | presentation | participation", "date": "YYYY-MM-DD if a specific date is given, else empty", "week": "week number if only a week is given, else empty", "weight": "share of the grade as written, e.g. 20%", "page": ""}]}
 One sessions entry per class meeting, in order: read every row of the schedule table or week-by-week list, including rows that continue onto the next page, and include holidays and breaks as no_class. If the syllabus lists more than one meeting in a week, make one entry per meeting with the same week. If it only lists topics by week, make one entry per week. If topics have no date or week at all, list them in order and leave both empty. Use only what the syllabus says. Leave unknown fields empty; never guess a date.`;
   return ask(`Reading the ${code} syllabus`, { system, user, maxTokens: 12000, usageStep: 'Reading syllabi' });
+}
+
+// One file, several class sessions: which pages go with which session. Fast model, run once per file.
+export async function mapPages({ code, file, lessons }) {
+  const pages = file.text.split(/(?=\[(?:p\.|part )\d+\])/).map((t) => t.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  const outline = pages.map((t) => t.slice(0, 500)).join('\n');
+  const list = lessons.map((l) => `- id ${l.id}: ${l.title}${l.date ? ` (${l.date})` : ''}${l.topics?.length ? ` · topics: ${l.topics.join('; ')}` : ''}`).join('\n');
+  const user = `A file from ${code}, "${file.name}". The start of each page or part (markers like [p.3] or [part 3]):
+${outline.slice(0, 60000)}
+
+The class sessions of this course, from the syllabus and calendar:
+${list}
+
+Which sessions does this file cover, and which pages go with each? A session counts only if the file teaches its material (its case, topic or reading), not if it is just named in a schedule or agenda. Pages that serve several sessions (a title page, a recap) can be listed under each.
+Return JSON only:
+{"covers": [{"id": "session id from the list", "pages": "page numbers as ranges, e.g. 3-12, 15"}], "whole_course": false}
+Set whole_course to true, with empty covers, if the file is a general course document (syllabus, full-course slide deck, handbook) rather than material for particular sessions.`;
+  return ask(`Matching ${file.name} to sessions`, { system: 'You match course files to class sessions. Use only what the text shows.', user, model: settings.fastModel, maxTokens: 3000, usageStep: 'Matching notes to sessions' });
 }
 
 // ---------- Lesson pipeline ----------

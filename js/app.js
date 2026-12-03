@@ -1,8 +1,8 @@
-import { esc, icon, LOGO, setupHeader, toast } from './ui.js?v=202612030059';
-import { parseICS, groupByCourse, daysBetween, fmtDate, classify } from './ics.js?v=202612030059';
-import { extractText } from './files.js?v=202612030059';
-import * as api from './api.js?v=202612030059';
-import { settings } from './api.js?v=202612030059';
+import { esc, icon, LOGO, setupHeader, toast } from './ui.js?v=202612030146';
+import { parseICS, groupByCourse, daysBetween, fmtDate, classify } from './ics.js?v=202612030146';
+import { extractText, markParts } from './files.js?v=202612030146';
+import * as api from './api.js?v=202612030146';
+import { settings } from './api.js?v=202612030146';
 
 const $app = document.getElementById('app');
 const VERSION = new URL(import.meta.url).searchParams.get('v') || 'dev';
@@ -365,16 +365,12 @@ const VIEWS = {
     const cl = courseList();
     return `${setupHeader(4)}<main class="main narrow">
       <div class="row" style="justify-content:space-between;align-items:flex-end"><div class="col" style="max-width:620px"><span class="tag">Step 4 of 5 · optional</span><h1>Got lecture notes or course docs?</h1>
-      <p class="mut" style="font-size:16px">Lessons are built from these. Lumo guesses which lesson each file covers. Check it, or set "whole course" for things like a full slide deck. You can also add notes from any lesson later.</p></div><button class="btn sec" data-act="go" data-to="interests">Skip for now</button></div>
+      <p class="mut" style="font-size:16px">Lessons are built from these. Lumo works out which lessons each file covers, and which pages go with each when one file spans several classes. Check it, or tick "whole course" for things like a handbook. You can also add notes from any lesson later.</p></div><button class="btn sec" data-act="go" data-to="interests">Skip for now</button></div>
       <section class="card"><ul class="list">${cl.map((c) => {
         const files = S.materials[c.code] || [];
         return `<li><div style="flex:1 1 260px"><strong>${esc(c.code)}</strong> <span class="mut" style="font-size:13px">${esc(c.title)}</span>
           <div class="col" style="margin-top:8px;gap:8px">${files.map((f, i) => `<div class="row" style="flex-wrap:nowrap;gap:8px"><span class="chip sm static" style="max-width:260px;overflow:hidden">${icon('file', 13, '#7FA6FF')}${esc(f.name)}</span>
-            <label class="sr" for="mn-${esc(c.code)}-${i}">Which lesson ${esc(f.name)} covers</label>
-            <select id="mn-${esc(c.code)}-${i}" class="field" style="min-height:34px;font-size:13px;padding:0 10px;flex:1" data-in="matnode" data-code="${esc(c.code)}" data-i="${i}">
-              <option value="" ${!f.node ? 'selected' : ''}>Covers: the whole course</option>
-              ${lessonsOf(c.code).map((l) => `<option value="${esc(l.id)}" ${f.node === l.id ? 'selected' : ''}>Covers: ${esc(l.title)} · ${fmtDate(l.date)}</option>`).join('')}
-            </select>
+            ${coversPicker(c.code, f, i)}
             <button class="btn sec sm" data-act="rmMat" data-code="${esc(c.code)}" data-i="${i}" aria-label="Remove ${esc(f.name)}">${icon('x', 12)}</button></div>`).join('') || '<span class="mut" style="font-size:13px">No files yet</span>'}</div></div>
           <label class="btn sec sm">${icon('plus', 14)}Add<input type="file" class="sr" multiple accept=".pdf,.docx,.txt,.md" data-in="matfile" data-code="${esc(c.code)}"></label>
           <button class="btn sec sm" data-act="pasteMat" data-code="${esc(c.code)}">Paste text</button></li>`;
@@ -542,10 +538,27 @@ function lessonPanel(n) {
   </aside>`;
 }
 
+// Which lessons a file covers: a checklist, since one file (a slide deck, a reader) can span sessions.
+function coversPicker(code, f, i) {
+  const ids = nodesOf(f); const lessons = lessonsOf(code);
+  const names = ids.map((id) => lessons.find((l) => l.id === id)?.title).filter(Boolean);
+  const label = !ids.length ? 'the whole course' : names.length === 1 ? names[0] : `${names.length} sessions: ${names.slice(0, 2).join(', ')}${names.length > 2 ? ` +${names.length - 2}` : ''}`;
+  const key = `${code}-${i}`;
+  return `<details class="covers" style="flex:1;min-width:0" ${T.matOpen === key ? 'open' : ''} data-key="${esc(key)}">
+    <summary class="field" style="min-height:34px;font-size:13px;padding:6px 10px;display:flex;align-items:center;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">Covers: ${esc(label)}</summary>
+    <fieldset class="col" style="gap:4px;padding:8px 10px;margin:4px 0 0;border:1px solid rgba(255,255,255,.12);border-radius:10px;max-height:240px;overflow:auto;font-size:13px">
+      <legend class="sr">Which lessons ${esc(f.name)} covers</legend>
+      <label class="row" style="gap:8px;flex-wrap:nowrap"><input type="checkbox" value="" ${!ids.length ? 'checked' : ''} data-in="matnode" data-code="${esc(code)}" data-i="${i}">The whole course</label>
+      ${lessons.map((l) => `<label class="row" style="gap:8px;flex-wrap:nowrap"><input type="checkbox" value="${esc(l.id)}" ${ids.includes(l.id) ? 'checked' : ''} data-in="matnode" data-code="${esc(code)}" data-i="${i}"><span>${esc(l.title)} · ${fmtDate(l.date)}${f.pages?.[l.id] ? ` <span class="mut">(pp. ${esc(f.pages[l.id])})</span>` : ''}</span></label>`).join('')}
+    </fieldset></details>`;
+}
+
 function lessonFilesBox(n) {
   if (settings.demoMode) return '';
   const own = filesForLesson(n); const wide = courseWideFiles(n.code);
-  const list = own.map((f) => `<span class="chip sm static">${icon('file', 13, '#7FA6FF')}${esc(f.name)}<button class="btn sm" style="min-height:24px;padding:0 4px" data-act="rmMatFile" data-code="${esc(n.code)}" data-name="${esc(f.name)}" data-node="${esc(f.node)}" aria-label="Remove ${esc(f.name)}">${icon('x', 12)}</button></span>`).join('');
+  const ids = lessonIdsOf(n);
+  const list = own.map((f) => { const pg = pagesFor(f, ids); const link = nodesOf(f).find((id) => ids.includes(id));
+    return `<span class="chip sm static">${icon('file', 13, '#7FA6FF')}${esc(f.name)}${pg ? ` <span class="mut">· pp. ${esc(rangeText(pg))}</span>` : ''}<button class="btn sm" style="min-height:24px;padding:0 4px" data-act="rmMatFile" data-code="${esc(n.code)}" data-name="${esc(f.name)}" data-node="${esc(link)}" aria-label="Remove ${esc(f.name)} from this lesson">${icon('x', 12)}</button></span>`; }).join('');
   const built = (n.covers || []).filter((c) => cachedLesson(c.id)).length;
   const status = n.kind === 'review' && (own.length || built) ? `<span class="ok" style="font-size:13px;font-weight:700">${icon('check', 14)} Uses ${[own.length ? `${own.length} file${own.length === 1 ? '' : 's'}` : '', built ? `${built} lesson${built === 1 ? '' : 's'} you built` : ''].filter(Boolean).join(' and ')} from these classes</span>`
     : own.length ? `<span class="ok" style="font-size:13px;font-weight:700">${icon('check', 14)} Notes for this lesson</span>`
@@ -560,7 +573,6 @@ function lessonFilesBox(n) {
 const sigOf = (files) => (files || []).map((f) => `${f.name}:${(f.text || '').length}`).join('|');
 const modeTag = () => (settings.demoMode ? 'demo' : 'live');
 function lessonSig(n, syllabusOnly) { return `${modeTag()}|${syllabusOnly ? 'syllabus-only' : sigOf(materialFor(n).files)}`; }
-// Materials belong to one lesson (f.node = lesson id) or, if f.node is empty, to the whole course.
 const STOP = new Set('the and for from with into case preparation prep session discussion class module takeaways assignment quiz review part notes reading week lecture slides'.split(' '));
 const keywords = (t) => String(t).toLowerCase().replace(/session\s*\d+\s*:?/g, '').split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !STOP.has(w));
 function lessonsOf(code) {
@@ -569,22 +581,89 @@ function lessonsOf(code) {
   return [...c.events, ...c.extras].filter((e) => e.type === 'lesson' && e.kind !== 'review').sort((a, b) => a.date - b.date)
     .map((e) => ({ id: e.uid, title: e.title, date: e.date, topics: [e.case, ...(e.topics || [])].filter(Boolean) }));
 }
-// Guess which lesson a file is for from its name and opening text (no API call). Null = whole course.
-function guessLesson(code, file) {
-  const hay = `${file.name} ${file.text.slice(0, 4000)}`.toLowerCase();
-  let best = null, score = 0;
-  for (const l of lessonsOf(code)) {
-    for (const label of [l.title, ...l.topics]) {
+// A file can cover several lessons: f.nodes = lesson ids ([] = whole course). Older saves used f.node.
+const nodesOf = (f) => f.nodes || (f.node ? [f.node] : []);
+const setNodes = (f, ids) => { f.nodes = [...new Set(ids.filter(Boolean))]; delete f.node; };
+// Pages or parts of a file: [p.3] for PDFs, [part 3] for other files.
+const pagesOf = (text) => text.split(/(?=\[(?:p\.|part )\d+\])/).filter((t) => t.trim());
+const pageNo = (chunk) => +((chunk.match(/^\[(?:p\.|part )(\d+)\]/) || [])[1] || 0);
+// "3-12, 15" -> Set {3..12, 15}
+function pageSet(ranges) {
+  const out = new Set();
+  for (const part of String(ranges || '').split(/[,;]/)) {
+    const m = part.match(/(\d+)\s*(?:[-–]\s*(\d+))?/); if (!m) continue;
+    const a = +m[1], b = +(m[2] || m[1]);
+    for (let i = a; i <= Math.min(b, a + 500); i++) out.add(i);
+  }
+  return out;
+}
+// Guess which lessons a file is for from its name, its opening text and the start of each page
+// (no API call). [] = whole course.
+function guessLessons(code, file) {
+  const lessons = lessonsOf(code);
+  const scoreIn = (hay) => {
+    let best = null, score = 0;
+    for (const l of lessons) for (const label of [l.title, ...l.topics]) {
       const ks = keywords(label); if (!ks.length) continue;
       const sc = ks.filter((k) => hay.includes(k)).length / ks.length;
       if (sc > score) { score = sc; best = l; }
     }
-  }
-  return score >= 0.5 ? best.id : null;
+    return score >= 0.5 ? best.id : null;
+  };
+  const ids = [scoreIn(`${file.name} ${file.text.slice(0, 4000)}`.toLowerCase())];
+  const pages = pagesOf(file.text);
+  if (pages.length >= 4) for (const pg of pages) ids.push(scoreIn(pg.slice(0, 400).toLowerCase()));
+  return [...new Set(ids.filter(Boolean))];
 }
 const hasNotes = (n) => filesForLesson(n).length > 0 || (n.covers || []).some((c) => cachedLesson(c.id));
-const filesForLesson = (n) => (S.materials[n.code] || []).filter((f) => f.node === n.id || (n.covers || []).some((c) => c.id === f.node));
-const courseWideFiles = (code) => (S.materials[code] || []).filter((f) => !f.node);
+const lessonIdsOf = (n) => [n.id, ...(n.covers || []).map((c) => c.id)];
+const filesForLesson = (n) => { const ids = lessonIdsOf(n); return (S.materials[n.code] || []).filter((f) => nodesOf(f).some((id) => ids.includes(id))); };
+const courseWideFiles = (code) => (S.materials[code] || []).filter((f) => !nodesOf(f).length);
+// The pages of a file that go with these lessons, from its saved page map. Null = use the whole file
+// (no map, or one of the lessons has no pages mapped).
+function pagesFor(f, ids) {
+  const mine = ids.filter((id) => nodesOf(f).includes(id));
+  if (!mine.length || !f.pages) return null;
+  const want = new Set();
+  for (const id of mine) { if (!f.pages[id]) return null; for (const p of pageSet(f.pages[id])) want.add(p); }
+  return want.size ? want : null;
+}
+const rangeText = (set) => {
+  const xs = [...set].sort((a, b) => a - b); const out = [];
+  for (let i = 0; i < xs.length; i++) { const a = xs[i]; while (xs[i + 1] === xs[i] + 1) i++; out.push(a === xs[i] ? `${a}` : `${a}-${xs[i]}`); }
+  return out.join(', ');
+};
+function slicePages(f, ids) {
+  const want = pagesFor(f, ids);
+  if (!want) return { text: f.text, pages: '' };
+  const kept = pagesOf(f.text).filter((pg) => want.has(pageNo(pg)));
+  return kept.length ? { text: kept.map((pg) => pg.trim()).join('\n\n'), pages: rangeText(want) } : { text: f.text, pages: '' };
+}
+// One cheap fast-model call per file that may cover several sessions: which pages go with which session.
+// Saved on the file, so it runs once.
+const PAGEMAP_V = 1;
+async function mapFile(code, f, onLog) {
+  if (settings.demoMode || !settings.key || f.pagesV === PAGEMAP_V) return;
+  const lessons = lessonsOf(code);
+  if (pagesOf(f.text).length < 4 || lessons.length < 2) { f.pagesV = PAGEMAP_V; return; }
+  onLog?.(`Matching ${f.name} to sessions`);
+  try {
+    const r = await api.mapPages({ code, file: f, lessons: lessons.map((l) => ({ id: l.id, title: l.title, date: isoDay(l.date), topics: l.topics })) });
+    const known = new Set(lessons.map((l) => l.id));
+    const covers = (r.covers || []).filter((c) => known.has(c.id));
+    f.pagesV = PAGEMAP_V;
+    if (r.whole_course && !covers.length) { f.pages = null; if (!f.userSet) setNodes(f, []); return; }
+    if (!covers.length) return;
+    f.pages = Object.fromEntries(covers.map((c) => [c.id, String(c.pages || '')]));
+    if (!f.userSet) setNodes(f, covers.map((c) => c.id));
+    else setNodes(f, nodesOf(f)); // keep the user's choice; lessons they picked without pages get the whole file
+  } catch (e) { console.warn('[Lumo] page map failed', e); }
+}
+async function mapFiles(code, onLog) {
+  let changed = false;
+  for (const f of S.materials[code] || []) if (f.pagesV !== PAGEMAP_V) { await mapFile(code, f, onLog); changed = true; }
+  if (changed) save();
+}
 const lessonTitle = (code, id) => (lessonsOf(code).find((l) => l.id === id) || {}).title || 'a lesson';
 function cachedLesson(id) { const c = (S.lessons || {})[id]; return c && c.lesson && c.lecture && c.angle ? c : null; }
 function currentNode() {
@@ -592,12 +671,15 @@ function currentNode() {
   return null;
 }
 function materialFor(n) {
-  const own = filesForLesson(n); const wide = courseWideFiles(n.code); const files = [...own, ...wide];
+  // Each file once, cut to the pages for this lesson (a review: the pages for every session it covers).
+  const ids = lessonIdsOf(n);
+  const own = filesForLesson(n).map((f) => { const s = slicePages(f, ids); return { ...f, text: s.text, pageRange: s.pages }; });
+  const wide = courseWideFiles(n.code); const files = [...own, ...wide];
   const learned = (n.covers || []).map((c) => [c, cachedLesson(c.id)]).filter(([, l]) => l?.lecture?.locked_facts?.length)
     .map(([c, l]) => `From "${c.title}":\n${l.lecture.locked_facts.map((f) => `- ${f.text}${f.page ? ` (${f.page})` : ''}`).join('\n')}`);
   if (learned.length) files.unshift({ name: 'Course facts from lessons you already built', node: n.id, text: learned.join('\n\n') });
   return { files, lessonFiles: own.length, courseFiles: wide.length,
-    text: files.map((f) => `### ${f.name} (${f.node ? 'notes for this lesson' : 'course-wide file'})\n${f.text}`).join('\n\n') };
+    text: files.map((f) => `### ${f.name} (${f.pageRange ? `pages ${f.pageRange}, the part of this file for this lesson` : nodesOf(f).length ? 'notes for this lesson' : 'course-wide file'})\n${f.text}`).join('\n\n') };
 }
 function startLesson(id) {
   T.nodeId = id; S.activeNode = id;
@@ -668,9 +750,10 @@ async function runPipeline() {
   const p = T.pipe; p.started = true; p.error = null;
   const usageBefore = api.usage();
   const n = currentNode();
-  const mat = p.syllabusOnly ? { text: '' } : materialFor(n);
   const set = (k, v) => { p.steps[k] = v; render(); };
+  let mat = { text: '' };
   try {
+    if (!p.syllabusOnly) { if (!p.lecture) await mapFiles(n.code, plog); mat = materialFor(n); }
     if (!p.lecture) {
       set('read', 'run');
       p.lecture = await api.readLecture({ node: n, material: mat, onLog: plog, skipCoverage: p.coverageOk });
@@ -979,9 +1062,13 @@ async function addMaterials(code, files, nodeId) {
   for (const f of files) {
     try {
       const r = await extractText(f);
-      const node = nodeId !== undefined ? nodeId : guessLesson(code, r);
-      (S.materials[code] ||= []).push({ name: r.name, text: r.text.slice(0, 200000), node });
-      toast(node ? `${r.name}: attached to ${lessonTitle(code, node)}` : `${r.name}: added for the whole course`);
+      const f = { name: r.name, text: r.text.slice(0, 200000) };
+      // Added from a lesson: it's that lesson's, unless the page map finds it covers more sessions.
+      setNodes(f, nodeId !== undefined ? [nodeId] : guessLessons(code, f));
+      (S.materials[code] ||= []).push(f);
+      if (pagesOf(f.text).length >= 4 && settings.key && !settings.demoMode) { toast(`${r.name}: matching pages to sessions…`); await mapFile(code, f); if (nodeId && !nodesOf(f).includes(nodeId)) setNodes(f, [nodeId, ...nodesOf(f)]); }
+      const ids = nodesOf(f);
+      toast(!ids.length ? `${r.name}: added for the whole course` : ids.length === 1 ? `${r.name}: attached to ${lessonTitle(code, ids[0])}` : `${r.name}: covers ${ids.length} sessions`);
       ok = true;
     } catch (e) { toast(e.message); }
   }
@@ -1064,7 +1151,12 @@ $app.addEventListener('click', async (e) => {
   if (a === 'sampleIcs') { await loadSample(); return render(); }
   if (a === 'minutes') { S.minutes = +d.m; save(); return render(); }
   if (a === 'rmMat') { S.materials[d.code].splice(+d.i, 1); save(); return render(); }
-  if (a === 'rmMatFile') { const arr = S.materials[d.code] || []; const k = arr.findIndex((f) => f.name === d.name && f.node === d.node); if (k >= 0) arr.splice(k, 1); save(); return render(); }
+  // Removing a file from a lesson: if it also covers other sessions, only unlink it from this one.
+  if (a === 'rmMatFile') {
+    const arr = S.materials[d.code] || []; const k = arr.findIndex((f) => f.name === d.name && nodesOf(f).includes(d.node));
+    if (k >= 0) { const f = arr[k]; const rest = nodesOf(f).filter((id) => id !== d.node); if (rest.length) { setNodes(f, rest); f.userSet = true; } else arr.splice(k, 1); }
+    save(); return render();
+  }
   if (a === 'pasteMat') return pasteModal(d.code);
   if (a === 'pick') return pickInterest(+d.level, d.opt);
   if (a === 'saveInterest') { const p = T.drill.path; if (p.length && S.interests.length < 3) S.interests.push(p); T.drill = null; save(); return render(); }
@@ -1093,7 +1185,12 @@ $app.addEventListener('click', async (e) => {
 $app.addEventListener('change', (e) => {
   const el = e.target; if (!el.dataset.in) return;
   if (el.dataset.in === 'ctitle') { (S.courseTitles ||= {})[el.dataset.code] = el.value.trim(); save(); return; }
-  if (el.dataset.in === 'matnode') { const f = (S.materials[el.dataset.code] || [])[+el.dataset.i]; if (f) { f.node = el.value || null; save(); } return; }
+  // "Covers" checkboxes: whole course clears the lessons; ticking a lesson clears whole course.
+  if (el.dataset.in === 'matnode') {
+    const f = (S.materials[el.dataset.code] || [])[+el.dataset.i]; if (!f) return;
+    const ids = el.value ? (el.checked ? [...nodesOf(f), el.value] : nodesOf(f).filter((id) => id !== el.value)) : [];
+    setNodes(f, ids); f.userSet = true; T.matOpen = `${el.dataset.code}-${el.dataset.i}`; save(); return render();
+  }
   handleFiles(el.dataset.in, el.files, el.dataset.code, el.dataset.node);
 });
 $app.addEventListener('submit', (e) => {
@@ -1144,7 +1241,7 @@ function pasteModal(code) {
     <div class="row"><button class="btn pri" data-ok>Add</button><button class="btn sec" data-close>Cancel</button></div></section>`;
   document.body.appendChild(bg);
   bg.querySelector('[data-close]').onclick = () => bg.remove();
-  bg.querySelector('[data-ok]').onclick = () => { const t = bg.querySelector('#px').value.trim(); if (t) { const f = { name: bg.querySelector('#pn').value || 'Pasted notes', text: t }; f.node = guessLesson(code, f); (S.materials[code] ||= []).push(f); save(); } bg.remove(); render(); };
+  bg.querySelector('[data-ok]').onclick = () => { const t = bg.querySelector('#px').value.trim(); if (t) { const f = { name: bg.querySelector('#pn').value || 'Pasted notes', text: markParts(t) }; setNodes(f, guessLessons(code, f)); (S.materials[code] ||= []).push(f); save(); } bg.remove(); render(); };
 }
 async function loadSample() {
   const [ics, courses] = await Promise.all([fetch('data/sample-fall-2026.ics').then((r) => r.text()), fetch('data/sample-courses.json').then((r) => r.json())]);
