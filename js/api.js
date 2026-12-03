@@ -1,6 +1,6 @@
 // Claude API client and the Lumo lesson pipeline.
 // Calls go straight from the browser with the student's own key (demo only).
-import * as mock from './mock.js?v=202612030241';
+import * as mock from './mock.js?v=202612030243';
 
 const API = 'https://api.anthropic.com/v1/messages';
 const ruleCache = {};
@@ -114,17 +114,34 @@ async function callClaude({ system, user, model, maxTokens = 4096, webSearch = 0
 }
 
 // Escape what models commonly leave raw inside strings: line breaks, tabs, and quotes inside
-// quoted text ("he said "hi""). A quote counts as closing only if : , } ] or the end follows.
+// quoted text ("covers four classes ("Strategy", "Value")"). Whether a quote ends the string
+// depends on where it is: a key ends before ":"; a value in an object ends before "}" or
+// before ", "next_key":"; a value in a list ends before "]" or before ", <next item>".
 function sanitizeJSON(raw) {
-  let out = '', inStr = false, esc = false;
+  let out = '', inStr = false, esc = false, isKey = false;
+  const stack = []; let expectKey = false;
   for (let i = 0; i < raw.length; i++) {
     const ch = raw[i];
-    if (!inStr) { if (ch === '"') inStr = true; out += ch; continue; }
+    if (!inStr) {
+      if (ch === '"') { inStr = true; isKey = stack[stack.length - 1] === '{' && expectKey; }
+      else if (ch === '{') { stack.push('{'); expectKey = true; }
+      else if (ch === '[') { stack.push('['); expectKey = false; }
+      else if (ch === '}' || ch === ']') { stack.pop(); expectKey = false; }
+      else if (ch === ',') expectKey = stack[stack.length - 1] === '{';
+      else if (ch === ':') expectKey = false;
+      out += ch; continue;
+    }
     if (esc) { out += ch; esc = false; continue; }
     if (ch === '\\') { out += ch; esc = true; continue; }
     if (ch === '"') {
-      const next = raw.slice(i + 1).match(/^\s*(\S)/)?.[1];
-      if (next && !',}]:'.includes(next)) { out += '\\"'; continue; }
+      const rest = raw.slice(i + 1, i + 400);
+      const ctx = stack[stack.length - 1];
+      const closes = !rest.trim() ? true
+        : isKey ? /^\s*:/.test(rest)
+        : ctx === '{' ? /^\s*(\}|,\s*"(?:[^"\\]|\\.)*"\s*:)/.test(rest)
+        : ctx === '[' ? /^\s*(\]|,\s*["{[\-\d]|,\s*(true|false|null)\b)/.test(rest)
+        : /^\s*[,}\]:]/.test(rest);
+      if (!closes) { out += '\\"'; continue; }
       inStr = false; out += ch; continue;
     }
     out += ch === '\n' ? '\\n' : ch === '\t' ? '\\t' : ch === '\r' ? '' : ch;
@@ -151,7 +168,7 @@ export function parseJSON(text) {
   if (b > a) { try { return JSON.parse(s.slice(a, b + 1)); } catch {} }
   // Repair, then if it was cut off, drop the unfinished last item and close the rest.
   let cut = sanitizeJSON(s.slice(a).replace(/\s+$/, ''));
-  for (let k = 0; k < 60 && cut.length > 1; k++) {
+  for (let k = 0; k < 400 && cut.length > 1; k++) {
     try { return JSON.parse(closeJSON(cut)); } catch {}
     const i = Math.max(cut.lastIndexOf(','), cut.lastIndexOf('['), cut.lastIndexOf('{'));
     if (i <= 0) break;
@@ -273,7 +290,7 @@ Return JSON only:
  "objectives": [{"id": "c1", "name": "2-3 word name", "text": "objective in the course's own terms", "page": "p. 3"}],
  "locked_facts": [{"id": "f1", "concept": "c1", "text": "definition / formula / term / answer", "page": "p. 3", "quote": "short supporting passage from the material, max 40 words"}]}
 Exactly 3 objectives if the material supports 3, otherwise fewer.`;
-  return ask('Reading the lecture', { system, user, maxTokens: 4000 });
+  return ask('Reading the lecture', { system, user, maxTokens: 12000, onLog });
 }
 
 export async function chooseAngle({ node, lecture, interests, recent = [], forceInterest, onLog }) {
