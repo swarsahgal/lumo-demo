@@ -134,3 +134,17 @@ details summary{cursor:pointer}
 .exparts .exval{font-size:16px;margin-left:auto}
 /* Explain-it round */
 .pip{width:28px;height:10px;border-radius:5px;background:#22305C}.pip.on{background:var(--ok)}
+/* Game plan */
+.tabsep{width:1px;height:24px;background:var(--line2);margin:0 4px}
+.plan{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.planweek{font-size:12px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--mut);padding:14px 0 2px}
+.planweek:first-child{padding-top:0}
+.planrow{display:flex;align-items:center;gap:14px;padding:12px 14px;border-radius:14px;background:var(--s2);border:1px solid #2A3A6E}
+.planrow.first{border:2px solid var(--blue2);box-shadow:0 0 0 4px rgba(47,107,255,.15)}
+.planrow.milestone{background:transparent;border-style:dashed}
+.planno,.planicon{width:30px;height:30px;flex:none;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:13px}
+.planno{background:var(--s3);color:#9AA8CF}.planrow.first .planno{background:var(--blue);color:#fff}
+.planmain{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;text-align:left;background:none;border:0;padding:0;color:inherit;cursor:pointer;font:inherit}
+.planmain strong{font-size:15px}.planmain .mut{font-size:13px}
+.planmain:hover strong{text-decoration:underline}
+@media (max-width:640px){.planrow{flex-wrap:wrap}}
