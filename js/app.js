@@ -1,8 +1,8 @@
-import { esc, icon, LOGO, setupHeader, toast } from './ui.js?v=202612030228';
-import { parseICS, groupByCourse, daysBetween, fmtDate, classify } from './ics.js?v=202612030228';
-import { extractText, markParts } from './files.js?v=202612030228';
-import * as api from './api.js?v=202612030228';
-import { settings } from './api.js?v=202612030228';
+import { esc, icon, LOGO, setupHeader, toast } from './ui.js?v=202612030239';
+import { parseICS, groupByCourse, daysBetween, fmtDate, classify } from './ics.js?v=202612030239';
+import { extractText, markParts } from './files.js?v=202612030239';
+import * as api from './api.js?v=202612030239';
+import { settings } from './api.js?v=202612030239';
 
 const $app = document.getElementById('app');
 const VERSION = new URL(import.meta.url).searchParams.get('v') || 'dev';
@@ -500,37 +500,49 @@ function planView(cl) {
   const end = new Date(today().getTime() + PLAN_DAYS * 864e5);
   const all = cl.flatMap((c) => nodesFor(c, 200)).filter((n) => new Date(n.date) <= end && !(n.type === 'marker' && n.kind === 'work'))
     .sort((a, b) => new Date(a.date) - new Date(b.date) || (a.type === 'lesson' ? -1 : 1));
-  const steps = all.filter((n) => n.type === 'lesson' && !S.cleared[n.id]);
-  const done = all.filter((n) => n.type === 'lesson' && S.cleared[n.id]).length;
+  const lessons = all.filter((n) => n.type === 'lesson');
+  const steps = lessons.filter((n) => !S.cleared[n.id]);
+  const done = lessons.length - steps.length;
   const need = (n) => !settings.demoMode && !hasNotes(n) && !cachedLesson(n.id);
   // Before each deadline: how many of that course's lessons are still to clear.
   const toClear = (m) => steps.filter((n) => n.code === m.code && new Date(n.date) <= new Date(m.date)).length;
+  const cur = steps[0]; const curIx = cur ? all.indexOf(cur) : all.length;
+  // The path lights up to where you are, and glows brighter the more you've cleared.
+  const glow = (0.35 + 0.65 * (lessons.length ? done / lessons.length : 0)).toFixed(2);
   let k = 0, lastWeek = '';
-  const rows = all.filter((n) => n.type !== 'lesson' || !S.cleared[n.id]).map((n) => {
-    const wl = weekLabel(new Date(n.date)); const head = wl !== lastWeek ? `<li class="planweek">${esc(wl)}</li>` : ''; lastWeek = wl;
-    const when = `${n.approx ? approxDate(n) : fmtDate(new Date(n.date))}`;
+  const rows = all.map((n, i) => {
+    const wl = weekLabel(new Date(n.date));
+    const head = wl !== lastWeek ? '<li class="pweek ' + (i <= curIx ? 'lit' : '') + '"><span class="prail"></span><span class="pweektag">' + esc(wl) + '</span></li>' : '';
+    lastWeek = wl;
+    const lit = i < curIx ? 'lit' : i === curIx ? 'half' : '';
+    const when = n.approx ? approxDate(n) : fmtDate(new Date(n.date));
+    const open = 'data-act="planOpen" data-code="' + esc(n.code) + '" data-id="' + esc(n.id) + '"';
     if (n.type !== 'lesson') {
       const left = toClear(n); const graded = n.type !== 'marker';
-      return `${head}<li class="planrow milestone"><span class="planicon">${icon(graded ? 'trophy' : n.kind === 'presentation' ? 'star' : 'clock', 18, graded ? '#FFC940' : '#7C89B0')}</span>
-        <button class="planmain" data-act="planOpen" data-code="${esc(n.code)}" data-id="${esc(n.id)}"><strong>${esc(n.title)}</strong><span class="mut">${esc(n.code)} · ${graded ? 'Checkpoint' : n.kind === 'due' ? 'Due' : 'Presentation'}${n.weight ? ' · ' + esc(n.weight) : ''} · ${when}</span></button>
-        ${graded ? `<span class="${left ? 'warn' : 'ok'}" style="font-size:13px;font-weight:700;white-space:nowrap">${left ? `${left} lesson${left === 1 ? '' : 's'} to clear first` : `${icon('check', 14)} Ready`}</span>` : ''}</li>`;
+      const ic = icon(graded ? 'trophy' : n.kind === 'presentation' ? 'star' : 'clock', 18, graded ? '#FFC940' : '#9AA8CF');
+      return head + '<li class="pstep mile ' + lit + ' ' + (graded ? 'graded' : '') + '"><span class="prail"></span><span class="pnode">' + ic + '</span>'
+        + '<div class="pcard"><button class="planmain" ' + open + '><strong>' + esc(n.title) + '</strong><span class="mut">' + esc(n.code) + ' · ' + (graded ? 'Checkpoint' : n.kind === 'due' ? 'Due' : 'Presentation') + (n.weight ? ' · ' + esc(n.weight) : '') + ' · ' + when + '</span></button>'
+        + (graded ? '<span class="pstat ' + (left ? 'warn' : 'ok') + '">' + (left ? left + ' lesson' + (left === 1 ? '' : 's') + ' to clear first' : icon('check', 14) + ' Ready') + '</span>' : '') + '</div></li>';
     }
-    k++; const first = k === 1;
-    const kind = n.kind === 'review' ? 'Review' : n.kind === 'class' ? `Class${n.sessionNo ? ' ' + esc(n.sessionNo) : ''} prep` : 'Lesson';
-    const by = n.kind === 'review' && n.forTitle ? `before ${esc(shortName(n.forTitle))}` : `by ${when}`;
-    return `${head}<li class="planrow ${first ? 'first' : ''}"><span class="planno">${k}</span>
-      <button class="planmain" data-act="planOpen" data-code="${esc(n.code)}" data-id="${esc(n.id)}">${first ? '<span class="tag">Start here</span>' : ''}<strong>${esc(n.title)}</strong><span class="mut">${esc(n.code)} · ${kind} · do it ${by}</span></button>
-      ${need(n) ? `<span class="warn" style="font-size:13px;font-weight:700;white-space:nowrap">${icon('upload', 14, '#FFB547')} Needs notes</span>` : ''}
-      <button class="btn ${first ? 'pri' : 'sec'} sm" data-act="startLesson" data-id="${esc(n.id)}">${icon('play', 14)}${cachedLesson(n.id)?.play ? 'Resume' : 'Start'}</button></li>`;
+    k++;
+    const isDone = !!S.cleared[n.id]; const isCur = n === cur;
+    const kind = n.kind === 'review' ? 'Review' : n.kind === 'class' ? 'Class' + (n.sessionNo ? ' ' + esc(n.sessionNo) : '') + ' prep' : 'Lesson';
+    const by = n.kind === 'review' && n.forTitle ? 'before ' + esc(shortName(n.forTitle)) : 'by ' + when;
+    const state = isDone ? 'done' : isCur ? 'cur' : '';
+    return head + '<li class="pstep ' + state + ' ' + lit + '"><span class="prail"></span><span class="pnode">' + (isDone ? icon('check', 20, '#fff', 3) : String(k).padStart(2, '0')) + '</span>'
+      + '<div class="pcard"><button class="planmain" ' + open + '>' + (isCur ? '<span class="tag">Start here</span>' : '') + '<strong>' + esc(n.title) + '</strong><span class="mut">' + esc(n.code) + ' · ' + kind + ' · ' + (isDone ? 'cleared' : 'do it ' + by) + '</span></button>'
+      + (!isDone && need(n) ? '<span class="pstat warn">' + icon('upload', 14, '#FFB547') + ' Needs notes</span>' : '')
+      + (isDone ? '<button class="btn sec sm" data-act="startLesson" data-id="' + esc(n.id) + '">Replay</button>'
+        : '<button class="btn ' + (isCur ? 'pri' : 'sec') + ' sm" data-act="startLesson" data-id="' + esc(n.id) + '">' + icon('play', 14) + (cachedLesson(n.id)?.play ? 'Resume' : 'Start') + '</button>') + '</div></li>';
   }).join('');
   const weeks = new Set(steps.map((n) => weekLabel(new Date(n.date))));
   const perWeek = weeks.size ? Math.ceil((steps.length * LESSON_MIN) / weeks.size) : 0;
-  return `<main class="main" style="max-width:1100px">
-    ${courseTabs(cl, PLAN)}
-    <div class="row" style="justify-content:space-between;align-items:flex-end"><div class="col" style="gap:4px"><span class="tag">All courses · next ${PLAN_DAYS / 7} weeks</span><h1>Game plan</h1>
-      <p class="mut" style="max-width:640px">Every lesson across your courses, in the order you need them: each one before its class, reviews before the graded work they prepare you for.</p></div>
-      ${steps.length ? `<div class="row" style="gap:10px"><span class="chip static">${steps.length} lesson${steps.length === 1 ? '' : 's'} to go</span><span class="chip static">About ${perWeek} min a week</span>${done ? `<span class="chip static ok">${icon('check', 14)}${done} cleared</span>` : ''}</div>` : ''}</div>
-    <section class="card pad">${rows ? `<ol class="plan">${rows}</ol>` : '<p class="mut">Nothing due in the next few weeks.</p>'}</section></main>`;
+  const pct = lessons.length ? Math.round((done / lessons.length) * 100) : 0;
+  return '<main class="main" style="max-width:1100px">' + courseTabs(cl, PLAN)
+    + '<div class="row" style="justify-content:space-between;align-items:flex-end"><div class="col" style="gap:4px"><span class="tag">All courses · next ' + PLAN_DAYS / 7 + ' weeks</span><h1>Game plan</h1>'
+    + '<p class="mut" style="max-width:640px">Every lesson across your courses, in the order you need them: each one before its class, reviews before the graded work they prepare you for. The path lights up as you clear it.</p></div>'
+    + (lessons.length ? '<div class="col" style="gap:8px;min-width:220px"><div class="row" style="justify-content:space-between"><strong>' + done + ' of ' + lessons.length + ' cleared</strong><span class="mut" style="font-size:13px">About ' + perWeek + ' min a week</span></div><div class="pbar" style="--glow:' + glow + '"><span style="width:' + pct + '%"></span></div></div>' : '') + '</div>'
+    + (rows ? '<ol class="ppath" style="--glow:' + glow + '">' + rows + '</ol>' : '<section class="card pad"><p class="mut">Nothing due in the next few weeks.</p></section>') + '</main>';
 }
 // Small line under a node: checkpoint, weight, date ("week of" when the syllabus gave only a week).
 function nodeMeta(n) {
