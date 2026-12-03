@@ -1,10 +1,11 @@
-import { esc, icon, LOGO, setupHeader, toast } from './ui.js?v=202612021923';
-import { parseICS, groupByCourse, daysBetween, fmtDate } from './ics.js?v=202612021923';
-import { extractText } from './files.js?v=202612021923';
-import * as api from './api.js?v=202612021923';
-import { settings } from './api.js?v=202612021923';
+import { esc, icon, LOGO, setupHeader, toast } from './ui.js?v=202612021932';
+import { parseICS, groupByCourse, daysBetween, fmtDate } from './ics.js?v=202612021932';
+import { extractText } from './files.js?v=202612021932';
+import * as api from './api.js?v=202612021932';
+import { settings } from './api.js?v=202612021932';
 
 const $app = document.getElementById('app');
+const VERSION = new URL(import.meta.url).searchParams.get('v') || 'dev';
 const XP = { item: 10, retry: 5, boss: 20, clear: 20 };
 
 // ---------------- State ----------------
@@ -651,7 +652,8 @@ function settingsModal() {
     <label class="row" style="font-weight:600"><input type="checkbox" id="dm" ${settings.demoMode ? 'checked' : ''} style="width:20px;height:20px"> Demo mode (pre-built lesson, no API calls)</label>
     <div class="row"><button class="btn pri" data-save>Save</button><button class="btn sec" data-test>Test key</button><span id="tmsg" class="mut" style="font-size:13px"></span></div>
     <hr style="border:0;border-top:1px solid #22305C;width:100%">
-    <div class="row"><button class="btn sec sm" data-reset>Reset all demo data</button><button class="btn sec sm" data-forget>Remove key</button></div></section>`;
+    <div class="row"><button class="btn sec sm" data-reset>Reset all demo data</button><button class="btn sec sm" data-forget>Remove key</button></div>
+    <p class="src">Version ${esc(VERSION)} · Reset clears your semester, syllabi, materials, interests and progress in this browser. Your key stays.</p></section>`;
   document.body.appendChild(bg);
   const q = (s) => bg.querySelector(s);
   const apply = () => { settings.key = q('#k').value.trim(); settings.model = q('#m1').value.trim(); settings.fastModel = q('#m2').value.trim(); settings.demoMode = q('#dm').checked; S.today = q('#td').value || S.today; save(); };
