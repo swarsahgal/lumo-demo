@@ -1,10 +1,10 @@
-import { esc, icon, LOGO, setupHeader, toast } from './ui.js?v=202612030953';
-import { parseICS, groupByCourse, daysBetween, fmtDate, classify } from './ics.js?v=202612030953';
-import { extractText, markParts } from './files.js?v=202612030953';
-import * as api from './api.js?v=202612030953';
-import { settings } from './api.js?v=202612030953';
-import { track, demoLink, invite } from './track.js?v=202612030953';
-import { DEMO_CODE, DEMO_TITLE, DEMO_TODAY, DEMO_META, DEMO_SYLLABUS, DEMO_FILES, DEMO_SYLLABI } from './demo-data.js?v=202612030953';
+import { esc, icon, LOGO, setupHeader, toast } from './ui.js?v=202612031035';
+import { parseICS, groupByCourse, daysBetween, fmtDate, classify } from './ics.js?v=202612031035';
+import { extractText, markParts, ACCEPT } from './files.js?v=202612031035';
+import * as api from './api.js?v=202612031035';
+import { settings } from './api.js?v=202612031035';
+import { track, demoLink, invite } from './track.js?v=202612031035';
+import { DEMO_CODE, DEMO_TITLE, DEMO_TODAY, DEMO_META, DEMO_SYLLABUS, DEMO_FILES, DEMO_SYLLABI } from './demo-data.js?v=202612031035';
 
 const $app = document.getElementById('app');
 const VERSION = new URL(import.meta.url).searchParams.get('v') || 'dev';
@@ -313,14 +313,14 @@ const VIEWS = {
     return `${setupHeader(2)}<main class="main narrow">
       <div class="col"><span class="tag">Step 2 of 5</span><h1>Add a syllabus for each course</h1>
       <p class="mut" style="font-size:16px">${cl.some((c) => c.manual) ? `You have ${cl.length} course${cl.length === 1 ? '' : 's'}.` : `We found ${cl.length} course${cl.length === 1 ? '' : 's'} in your calendar.`} Drop each syllabus on its course. Lumo pulls the course name, weekly topics and grading weights. Skip any you don't have.</p></div>
-      <section class="card" aria-label="Syllabus per course"><div class="row pad-s" style="justify-content:space-between"><strong>${done} of ${cl.length} courses have a syllabus</strong><span class="mut" style="font-size:13px">PDF, .docx or .txt · read in your browser</span></div>
+      <section class="card" aria-label="Syllabus per course"><div class="row pad-s" style="justify-content:space-between"><strong>${done} of ${cl.length} courses have a syllabus</strong><span class="mut" style="font-size:13px">PDF, Word, PowerPoint, Excel or text · read in your browser</span></div>
       <ul class="list">${cl.map((c) => {
         const files = S.syllabi[c.code] || [];
         return `<li data-drop="sylfile" data-code="${esc(c.code)}" style="align-items:center">
           <div class="ibox" style="width:40px;height:40px;${files.length ? 'background:#13351F' : ''}">${files.length ? icon('check', 18, '#3BE08A', 3) : icon('file', 18, '#7FA6FF')}</div>
           <div style="flex:1 1 260px"><strong>${esc(c.code)}</strong> <span class="mut" style="font-size:13px">${c.events.length} deadlines${c.next ? ' · next ' + fmtDate(c.next.date) : ''}</span>
             <div class="row" style="margin-top:6px">${files.map((f, i) => `<span class="chip sm static">${icon('file', 13, '#7FA6FF')}${esc(f.name)}<button class="btn sm" style="min-height:24px;padding:0 4px" data-act="rmSyl" data-code="${esc(c.code)}" data-i="${i}" aria-label="Remove ${esc(f.name)}">${icon('x', 12)}</button></span>`).join('') || '<span class="mut" style="font-size:13px">Drop the syllabus here, or choose a file</span>'}</div></div>
-          <label class="btn ${files.length ? 'sec' : 'pri'} sm">${icon('upload', 14)}${files.length ? 'Replace' : 'Add syllabus'}<input type="file" class="sr" accept=".pdf,.docx,.txt,.md" data-in="sylfile" data-code="${esc(c.code)}"></label></li>`;
+          <label class="btn ${files.length ? 'sec' : 'pri'} sm">${icon('upload', 14)}${files.length ? 'Replace' : 'Add syllabus'}<input type="file" class="sr" accept="${ACCEPT}" data-in="sylfile" data-code="${esc(c.code)}"></label></li>`;
       }).join('')}</ul></section>
       </main>${footer('canvas', 'reading', done ? 'Continue' : 'Continue without syllabi')}`;
   },
@@ -344,7 +344,7 @@ const VIEWS = {
         ${manual.length ? `<ul class="list">${manual.map((c) => { const files = S.syllabi[c.code] || []; return `<li data-drop="sylfile" data-code="${esc(c.code)}">
           <div class="ibox" style="width:40px;height:40px;${files.length ? 'background:#13351F' : ''}">${files.length ? icon('check', 18, '#3BE08A', 3) : icon('file', 18, '#7FA6FF')}</div>
           <div style="flex:1 1 220px;min-width:0"><strong>${esc(c.code)}</strong><div class="mut" style="font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${files.length ? esc(files[0].name) : 'Add the syllabus for this class'}</div></div>
-          <label class="btn ${files.length ? 'sec' : 'pri'} sm">${icon('upload', 14)}${files.length ? 'Replace' : 'Add syllabus'}<input type="file" class="sr" accept=".pdf,.docx,.txt,.md" data-in="sylfile" data-code="${esc(c.code)}"></label>
+          <label class="btn ${files.length ? 'sec' : 'pri'} sm">${icon('upload', 14)}${files.length ? 'Replace' : 'Add syllabus'}<input type="file" class="sr" accept="${ACCEPT}" data-in="sylfile" data-code="${esc(c.code)}"></label>
           <button class="btn sec sm iconbtn" data-act="rmCourse" data-code="${esc(c.code)}" aria-label="Remove ${esc(c.code)}">${icon('x', 14)}</button></li>`; }).join('')}</ul>` : ''}
         <form class="row pad-s" data-form="course" style="border-top:1px solid #1D2A52"><label class="sr" for="mcode">Course code</label>
           <input id="mcode" class="field" style="flex:1 1 220px;min-height:42px" placeholder="Course code, e.g. NBAY 5975" autocomplete="off">
@@ -391,7 +391,7 @@ const VIEWS = {
           <div class="col" style="margin-top:8px;gap:8px;min-width:0">${files.map((f, i) => `<div class="row" style="flex-wrap:nowrap;gap:8px;min-width:0"><span class="chip sm static" style="flex:0 1 auto;max-width:40%;min-width:0;flex-wrap:nowrap" title="${esc(f.name)}">${icon('file', 13, '#7FA6FF')}<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0">${esc(f.name)}</span></span>
             ${coversPicker(c.code, f, i)}
             <button class="btn sec sm" style="flex:none" data-act="rmMat" data-code="${esc(c.code)}" data-i="${i}" aria-label="Remove ${esc(f.name)}">${icon('x', 12)}</button></div>`).join('') || '<span class="mut" style="font-size:13px">No files yet</span>'}</div></div>
-          <label class="btn sec sm">${icon('plus', 14)}Add<input type="file" class="sr" multiple accept=".pdf,.docx,.txt,.md" data-in="matfile" data-code="${esc(c.code)}"></label>
+          <label class="btn sec sm">${icon('plus', 14)}Add<input type="file" class="sr" multiple accept="${ACCEPT}" data-in="matfile" data-code="${esc(c.code)}"></label>
           <button class="btn sec sm" data-act="pasteMat" data-code="${esc(c.code)}">Paste text</button></li>`;
       }).join('')}</ul></section>
       <p class="mut" style="font-size:14px;display:flex;gap:10px">${icon('alert', 18, '#FFB547')}Lessons without material still show on your skill tree. Starting one asks for a file first, because lessons from the syllabus alone can be inaccurate.</p>
@@ -430,7 +430,7 @@ const VIEWS = {
 };
 
 // ---------------- Shared pieces ----------------
-function dropzone(kind, title, sub, multiple, accept = '.pdf,.docx,.txt,.md') {
+function dropzone(kind, title, sub, multiple, accept = ACCEPT) {
   return `<label class="drop" data-drop="${kind}"><div class="ibox blue" style="width:56px;height:56px">${icon('upload', 26, '#fff')}</div>
     <div style="flex:1 1 300px"><strong style="font-size:17px">${title}</strong><p class="mut" style="font-size:14px">${sub}</p></div>
     <input type="file" class="sr" ${multiple ? 'multiple' : ''} accept="${accept}" data-in="${kind}"></label>`;
@@ -724,7 +724,7 @@ function lessonFilesBox(n) {
     : wide.length ? `<span class="mut" style="font-size:13px">No notes for this lesson. ${wide.length} course-wide file${wide.length === 1 ? '' : 's'} will be checked for this topic first.</span>`
     : `<span class="warn" style="font-size:13px;font-weight:700">${icon('upload', 14)} No notes for this lesson yet</span>`;
   return `<div class="c2 pad-s col" style="gap:8px">${status}${list ? `<div class="row">${list}</div>` : ''}
-    <label class="btn sec sm" style="align-self:flex-start">${icon('plus', 14)}Add notes for this lesson<input type="file" class="sr" multiple accept=".pdf,.docx,.txt,.md" data-in="lessonfile" data-code="${esc(n.code)}" data-node="${esc(n.id)}"></label></div>`;
+    <label class="btn sec sm" style="align-self:flex-start">${icon('plus', 14)}Add notes for this lesson<input type="file" class="sr" multiple accept="${ACCEPT}" data-in="lessonfile" data-code="${esc(n.code)}" data-node="${esc(n.id)}"></label></div>`;
 }
 
 // ---------------- Pipeline ----------------
@@ -861,7 +861,7 @@ function lowDataModal(n, coverage) {
   bg.innerHTML = `<section class="modal" role="dialog" aria-modal="true" aria-labelledby="ldt">
     <div class="row" style="justify-content:space-between;flex-wrap:nowrap"><div class="col" style="gap:4px"><span class="tag">${esc(n.code)} · ${esc(n.title)}</span><h2 id="ldt">Add notes for this lesson</h2></div><button class="btn sec iconbtn" data-close aria-label="Close">${icon('x')}</button></div>
     <p class="mut">${why} Add the case, slides, reading or your notes for this lesson so it matches what your professor teaches.</p>
-    <label class="drop" style="min-height:90px"><div class="ibox blue">${icon('upload', 22, '#fff')}</div><div><strong>Drop notes for this lesson</strong><p class="mut" style="font-size:13px">Attached to ${esc(n.title)} only</p></div><input type="file" class="sr" multiple accept=".pdf,.docx,.txt,.md" id="ldfile"></label>
+    <label class="drop" style="min-height:90px"><div class="ibox blue">${icon('upload', 22, '#fff')}</div><div><strong>Drop notes for this lesson</strong><p class="mut" style="font-size:13px">Attached to ${esc(n.title)} only</p></div><input type="file" class="sr" multiple accept="${ACCEPT}" id="ldfile"></label>
     <div class="note">${icon('alert', 20, '#FFB547')}<span>Without material for this lesson, it can be inaccurate or miss what your class covers. It will be marked <strong>Syllabus only</strong>.</span></div>
     <div class="row" style="justify-content:space-between"><div class="row"><button class="btn sec" data-anyway>Start syllabus-only</button>${coverage && wide.length ? '<button class="btn sec" data-useanyway>Use my course files anyway</button>' : ''}</div><span class="mut" style="font-size:13px" id="ldmsg"></span></div></section>`;
   document.body.appendChild(bg);
