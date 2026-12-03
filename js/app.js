@@ -1,9 +1,9 @@
-import { esc, icon, LOGO, setupHeader, toast } from './ui.js?v=202612030325';
-import { parseICS, groupByCourse, daysBetween, fmtDate, classify } from './ics.js?v=202612030325';
-import { extractText, markParts } from './files.js?v=202612030325';
-import * as api from './api.js?v=202612030325';
-import { settings } from './api.js?v=202612030325';
-import { DEMO_CODE, DEMO_TITLE, DEMO_TODAY, DEMO_INTERESTS, DEMO_META, DEMO_SYLLABUS, DEMO_FILES } from './demo-data.js?v=202612030325';
+import { esc, icon, LOGO, setupHeader, toast } from './ui.js?v=202612030350';
+import { parseICS, groupByCourse, daysBetween, fmtDate, classify } from './ics.js?v=202612030350';
+import { extractText, markParts } from './files.js?v=202612030350';
+import * as api from './api.js?v=202612030350';
+import { settings } from './api.js?v=202612030350';
+import { DEMO_CODE, DEMO_TITLE, DEMO_TODAY, DEMO_INTERESTS, DEMO_META, DEMO_SYLLABUS, DEMO_FILES } from './demo-data.js?v=202612030350';
 
 const $app = document.getElementById('app');
 const VERSION = new URL(import.meta.url).searchParams.get('v') || 'dev';
@@ -369,10 +369,10 @@ const VIEWS = {
       <p class="mut" style="font-size:16px">Lessons are built from these. Lumo works out which lessons each file covers, and which pages go with each when one file spans several classes. Check it, or tick "whole course" for things like a handbook. You can also add notes from any lesson later.</p></div><button class="btn sec" data-act="go" data-to="interests">Skip for now</button></div>
       <section class="card"><ul class="list">${cl.map((c) => {
         const files = S.materials[c.code] || [];
-        return `<li><div style="flex:1 1 260px"><strong>${esc(c.code)}</strong> <span class="mut" style="font-size:13px">${esc(c.title)}</span>
-          <div class="col" style="margin-top:8px;gap:8px">${files.map((f, i) => `<div class="row" style="flex-wrap:nowrap;gap:8px"><span class="chip sm static" style="max-width:260px;overflow:hidden">${icon('file', 13, '#7FA6FF')}${esc(f.name)}</span>
+        return `<li><div style="flex:1 1 260px;min-width:0"><strong>${esc(c.code)}</strong> <span class="mut" style="font-size:13px">${esc(c.title)}</span>
+          <div class="col" style="margin-top:8px;gap:8px;min-width:0">${files.map((f, i) => `<div class="row" style="flex-wrap:nowrap;gap:8px;min-width:0"><span class="chip sm static" style="flex:0 1 auto;max-width:40%;min-width:0;flex-wrap:nowrap" title="${esc(f.name)}">${icon('file', 13, '#7FA6FF')}<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0">${esc(f.name)}</span></span>
             ${coversPicker(c.code, f, i)}
-            <button class="btn sec sm" data-act="rmMat" data-code="${esc(c.code)}" data-i="${i}" aria-label="Remove ${esc(f.name)}">${icon('x', 12)}</button></div>`).join('') || '<span class="mut" style="font-size:13px">No files yet</span>'}</div></div>
+            <button class="btn sec sm" style="flex:none" data-act="rmMat" data-code="${esc(c.code)}" data-i="${i}" aria-label="Remove ${esc(f.name)}">${icon('x', 12)}</button></div>`).join('') || '<span class="mut" style="font-size:13px">No files yet</span>'}</div></div>
           <label class="btn sec sm">${icon('plus', 14)}Add<input type="file" class="sr" multiple accept=".pdf,.docx,.txt,.md" data-in="matfile" data-code="${esc(c.code)}"></label>
           <button class="btn sec sm" data-act="pasteMat" data-code="${esc(c.code)}">Paste text</button></li>`;
       }).join('')}</ul></section>
@@ -686,7 +686,7 @@ function coversPicker(code, f, i) {
   const label = !ids.length ? 'the whole course' : names.length === 1 ? names[0] : `${names.length} sessions: ${names.slice(0, 2).join(', ')}${names.length > 2 ? ` +${names.length - 2}` : ''}`;
   const key = `${code}-${i}`;
   return `<details class="covers" style="flex:1;min-width:0" ${T.matOpen === key ? 'open' : ''} data-key="${esc(key)}">
-    <summary class="field" style="min-height:34px;font-size:13px;padding:6px 10px;display:flex;align-items:center;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">Covers: ${esc(label)}</summary>
+    <summary class="field" style="min-height:34px;font-size:13px;padding:6px 10px;display:flex;align-items:center;overflow:hidden" title="Covers: ${esc(label)}"><span style="overflow:hidden;white-space:nowrap;text-overflow:ellipsis;min-width:0">Covers: ${esc(label)}</span></summary>
     <fieldset class="col" style="gap:4px;padding:8px 10px;margin:4px 0 0;border:1px solid rgba(255,255,255,.12);border-radius:10px;max-height:240px;overflow:auto;font-size:13px">
       <legend class="sr">Which lessons ${esc(f.name)} covers</legend>
       <label class="row" style="gap:8px;flex-wrap:nowrap"><input type="checkbox" value="" ${!ids.length ? 'checked' : ''} data-in="matnode" data-code="${esc(code)}" data-i="${i}">The whole course</label>
