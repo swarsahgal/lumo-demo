@@ -1,9 +1,9 @@
-import { esc, icon, LOGO, setupHeader, toast } from './ui.js?v=202612030436';
-import { parseICS, groupByCourse, daysBetween, fmtDate, classify } from './ics.js?v=202612030436';
-import { extractText, markParts } from './files.js?v=202612030436';
-import * as api from './api.js?v=202612030436';
-import { settings } from './api.js?v=202612030436';
-import { DEMO_CODE, DEMO_TITLE, DEMO_TODAY, DEMO_META, DEMO_SYLLABUS, DEMO_FILES, DEMO_SYLLABI } from './demo-data.js?v=202612030436';
+import { esc, icon, LOGO, setupHeader, toast } from './ui.js?v=202612030448';
+import { parseICS, groupByCourse, daysBetween, fmtDate, classify } from './ics.js?v=202612030448';
+import { extractText, markParts } from './files.js?v=202612030448';
+import * as api from './api.js?v=202612030448';
+import { settings } from './api.js?v=202612030448';
+import { DEMO_CODE, DEMO_TITLE, DEMO_TODAY, DEMO_META, DEMO_SYLLABUS, DEMO_FILES, DEMO_SYLLABI } from './demo-data.js?v=202612030448';
 
 const $app = document.getElementById('app');
 const VERSION = new URL(import.meta.url).searchParams.get('v') || 'dev';
@@ -1445,7 +1445,6 @@ function settingsModal() {
     <p class="mut" style="font-size:13px">Stored only in this browser and sent only to api.anthropic.com. Use a key with a spending limit, and remove it after the demo on shared machines.</p>
     <div class="grid2"><div class="col" style="gap:6px"><label class="lbl" for="m1">Main model</label><input id="m1" class="field" value="${esc(settings.model)}"></div>
       <div class="col" style="gap:6px"><label class="lbl" for="m2">Fast model</label><input id="m2" class="field" value="${esc(settings.fastModel)}"></div></div>
-    <p class="mut" style="font-size:13px">Main model: choosing the angle, writing lessons, reading syllabi. Fast model: reading lectures, checking lessons, grading, matching files.</p>
     <div class="col" style="gap:6px"><label class="lbl" for="td">Demo "today"</label><input id="td" class="field" type="date" value="${esc(S.today)}"></div>
     <label class="row" style="font-weight:600"><input type="checkbox" id="dm" ${settings.demoMode ? 'checked' : ''} style="width:20px;height:20px"> Demo mode (Advanced Strategic Analysis preloaded, pre-built gaming lessons, no API calls)</label>
     <div class="row"><button class="btn pri" data-save>Save</button><button class="btn sec" data-test>Test key</button><span id="tmsg" class="mut" style="font-size:13px"></span></div>
