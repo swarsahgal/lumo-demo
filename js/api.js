@@ -1,6 +1,6 @@
 // Claude API client and the Lumo lesson pipeline.
 // Calls go straight from the browser with the student's own key (demo only).
-import * as mock from './mock.js?v=202612030605';
+import * as mock from './mock.js?v=202612030714';
 
 const API = 'https://api.anthropic.com/v1/messages';
 const ruleCache = {};
@@ -245,7 +245,7 @@ function syllabusNote(node) {
 export async function readSyllabus(code, files, range) {
   const system = await rules('00-core', 'semester-intake');
   const docs = files.map((s) => `### ${s.name}\n${s.text.slice(0, 80000)}`).join('\n\n');
-  const user = `This is the syllabus for the Canvas course ${code}.${range ? ` The course's Canvas calendar runs from ${range.from} to ${range.to}; use those years for any dates the syllabus gives without one.` : ''}
+  const user = `This is the syllabus for the course ${code}.${range?.from ? ` The course's Canvas calendar runs from ${range.from} to ${range.to}; use those years for any dates the syllabus gives without one.` : range?.today ? ` There is no calendar for this course, so its dates come from this syllabus alone. Today is ${range.today}; for dates the syllabus gives without a year, use the year of the semester around today.` : ''}
 ${docs}
 Return JSON only:
 {"title": "the course title as the syllabus states it",

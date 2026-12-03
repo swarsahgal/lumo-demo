@@ -1,10 +1,10 @@
-import { esc, icon, LOGO, setupHeader, toast } from './ui.js?v=202612030605';
-import { parseICS, groupByCourse, daysBetween, fmtDate, classify } from './ics.js?v=202612030605';
-import { extractText, markParts } from './files.js?v=202612030605';
-import * as api from './api.js?v=202612030605';
-import { settings } from './api.js?v=202612030605';
-import { track, demoLink, invite } from './track.js?v=202612030605';
-import { DEMO_CODE, DEMO_TITLE, DEMO_TODAY, DEMO_META, DEMO_SYLLABUS, DEMO_FILES, DEMO_SYLLABI } from './demo-data.js?v=202612030605';
+import { esc, icon, LOGO, setupHeader, toast } from './ui.js?v=202612030714';
+import { parseICS, groupByCourse, daysBetween, fmtDate, classify } from './ics.js?v=202612030714';
+import { extractText, markParts } from './files.js?v=202612030714';
+import * as api from './api.js?v=202612030714';
+import { settings } from './api.js?v=202612030714';
+import { track, demoLink, invite } from './track.js?v=202612030714';
+import { DEMO_CODE, DEMO_TITLE, DEMO_TODAY, DEMO_META, DEMO_SYLLABUS, DEMO_FILES, DEMO_SYLLABI } from './demo-data.js?v=202612030714';
 
 const $app = document.getElementById('app');
 const VERSION = new URL(import.meta.url).searchParams.get('v') || 'dev';
@@ -13,7 +13,7 @@ const XP = { item: 10, retry: 5, boss: 20, explain: 30, clear: 20 };
 // ---------------- State ----------------
 const blank = () => ({
   view: 'landing', today: '2026-08-19', syllabi: {}, icsText: '', icsName: '', sampleCourses: null,
-  courses: [], minutes: 20, materials: {}, interests: [], tone: 'Hype', formats: ['Read', 'Hands-on'],
+  courses: [], manual: [], minutes: 20, materials: {}, interests: [], tone: 'Hype', formats: ['Read', 'Hands-on'],
   courseTitles: {}, lessons: {}, xp: 0, cleared: {}, cards: [], recentAngles: [], flags: [], selectedCourse: null, selectedNode: null,
 });
 let S = load();
@@ -35,6 +35,8 @@ const today = () => { const [y, m, d] = S.today.split('-').map(Number); return n
 const events = () => (S.icsText ? parseICS(S.icsText) : []);
 function courseList() {
   const groups = groupByCourse(events().filter((e) => e.date.getFullYear() >= today().getFullYear() - 0));
+  // Classes added by hand on the calendar step have no Canvas items: their syllabus dates them.
+  for (const code of S.manual || []) if (!groups.some((g) => sameCourse(g.code, code))) groups.push({ code, events: [], manual: true });
   return groups.map((g) => {
     const meta = S.courses.find((c) => sameCourse(c.code, g.code)) || (S.sampleCourses || {})[g.code] || {};
     const fromSyllabus = (S.syllabi[g.code] || []).length > 0;
@@ -42,10 +44,12 @@ function courseList() {
     // Canvas items that are work time or presentations get no lesson, syllabus or not.
     const asMarker = (e) => (e.type === 'lesson' && (WORK.test(e.title) || PRESENT.test(e.title)) ? { type: 'marker', kind: PRESENT.test(e.title) ? 'presentation' : 'work' } : {});
     const evs = g.events.map((e) => ({ ...e, ...asMarker(e), ...(plan.byEvent.get(e.uid) || {}) }));
-    const upcoming = evs.filter((e) => e.date >= startOfDay(today()));
     const extras = plan.extras.concat(reviewNodes([...evs, ...plan.extras]));
+    const upcoming = evs.filter((e) => e.date >= startOfDay(today()));
+    // A class added by hand has no calendar items, so its next item comes from the syllabus.
+    const next = evs.length ? upcoming[0] : extras.filter((e) => e.date >= startOfDay(today())).sort((a, b) => a.date - b.date)[0];
     return { code: g.code, title: (S.courseTitles || {})[g.code] || meta.title || '', topics: sessionsOf(meta), assessments: meta.assessments || [], hasSyllabus: fromSyllabus,
-      events: evs, extras, upcoming, next: upcoming[0] };
+      events: evs, extras, upcoming, next, manual: !!g.manual };
   }).sort((a, b) => (a.next?.date || 9e15) - (b.next?.date || 9e15));
 }
 const norm = (c) => String(c || '').replace(/\s+/g, '').toUpperCase();
@@ -65,7 +69,7 @@ const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 // the conflict is shown on the node.
 const SYLLABUS_V = 4; // bump when readSyllabus returns new fields, so syllabi are read again
 const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-function calendarRange(c) { const ds = c.events.map((e) => e.date); return ds.length ? { from: isoDay(ds[0]), to: isoDay(ds[ds.length - 1]) } : null; }
+function calendarRange(c) { const ds = c.events.map((e) => e.date); return ds.length ? { from: isoDay(ds[0]), to: isoDay(ds[ds.length - 1]) } : { today: isoDay(today()) }; }
 const mondayOf = (d) => { const x = startOfDay(d); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; };
 function parseDay(v) { const m = String(v || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? new Date(+m[1], +m[2] - 1, +m[3], 23, 59) : null; }
 const weekNum = (v) => { const m = String(v || '').match(/\d+/); return m ? +m[0] : null; };
@@ -304,11 +308,11 @@ const VIEWS = {
 
   syllabi() {
     const cl = courseList();
-    if (!cl.length) return `${setupHeader(2)}<main class="main narrow"><h1>Add your Canvas calendar first</h1><p class="mut">Lumo needs it to know which courses you're taking.</p><button class="btn pri" data-act="go" data-to="canvas" style="align-self:flex-start">Go to Canvas step</button></main>`;
+    if (!cl.length) return `${setupHeader(2)}<main class="main narrow"><h1>Add your courses first</h1><p class="mut">Add your Canvas calendar, or your classes and their syllabi, so Lumo knows which courses you're taking.</p><button class="btn pri" data-act="go" data-to="canvas" style="align-self:flex-start">Go to Canvas step</button></main>`;
     const done = cl.filter((c) => (S.syllabi[c.code] || []).length).length;
     return `${setupHeader(2)}<main class="main narrow">
       <div class="col"><span class="tag">Step 2 of 5</span><h1>Add a syllabus for each course</h1>
-      <p class="mut" style="font-size:16px">We found ${cl.length} course${cl.length === 1 ? '' : 's'} in your calendar. Drop each syllabus on its course. Lumo pulls the course name, weekly topics and grading weights. Skip any you don't have.</p></div>
+      <p class="mut" style="font-size:16px">${cl.some((c) => c.manual) ? `You have ${cl.length} course${cl.length === 1 ? '' : 's'}.` : `We found ${cl.length} course${cl.length === 1 ? '' : 's'} in your calendar.`} Drop each syllabus on its course. Lumo pulls the course name, weekly topics and grading weights. Skip any you don't have.</p></div>
       <section class="card" aria-label="Syllabus per course"><div class="row pad-s" style="justify-content:space-between"><strong>${done} of ${cl.length} courses have a syllabus</strong><span class="mut" style="font-size:13px">PDF, .docx or .txt · read in your browser</span></div>
       <ul class="list">${cl.map((c) => {
         const files = S.syllabi[c.code] || [];
@@ -324,15 +328,28 @@ const VIEWS = {
   canvas() {
     const ev = events();
     const cl = courseList();
+    const manual = cl.filter((c) => c.manual);
+    const ready = ev.length || manual.some((c) => (S.syllabi[c.code] || []).length);
     return `${setupHeader(1)}<main class="main narrow">
-      <div class="col"><span class="tag">Step 1 of 5</span><h1>Start with your Canvas calendar</h1><p class="mut" style="font-size:16px">Lumo finds every course and real due date in it. Next, you'll add a syllabus for each course it finds.</p></div>
+      <div class="col"><span class="tag">Step 1 of 5</span><h1>Start with your Canvas calendar</h1><p class="mut" style="font-size:16px">Lumo finds every course and real due date in it. No calendar? Add your classes and their syllabi below instead.</p></div>
       ${dropzone('ics', 'Drop your Canvas .ics file', 'In Canvas: Calendar › Calendar Feed › download the file', false, '.ics')}
       <div class="row"><button class="btn sec" data-act="sampleIcs">${icon('cal', 16)}Use the sample Fall 2026 calendar</button>
       <span class="mut" style="font-size:13px">Feed links can't be fetched from a static page, so upload the file.</span></div>
       ${ev.length ? `<section class="card pad glowcard col"><div class="row" style="justify-content:space-between"><div class="row"><span class="dot done">${icon('check', 14, '#3BE08A', 3)}</span><strong class="d" style="font-size:20px">${ev.length} deadlines found</strong></div><span class="mut">${fmtDate(ev[0].date)} to ${fmtDate(ev[ev.length - 1].date)} · ${cl.length} courses</span></div>
         <div class="row">${cl.map((c) => `<span class="chip static">${esc(c.code)} <span class="mut">${c.events.length}</span></span>`).join('')}</div>
         <p class="mut" style="font-size:13px">${icon('shield', 14, '#7FA6FF')} Read in your browser. Lumo uses titles and dates only.</p></section>` : ''}
-      </main>${footer('landing', 'syllabi', 'Continue', !ev.length)}`;
+      <section class="card" aria-label="Add classes without a calendar">
+        <div class="col pad-s" style="gap:4px"><strong>${ev.length ? 'Add a class that isn’t in your calendar' : 'No calendar? Add your classes'}</strong>
+          <span class="mut" style="font-size:13px">Type the course code, then add its syllabus. Lumo dates each class from the syllabus schedule.</span></div>
+        ${manual.length ? `<ul class="list">${manual.map((c) => { const files = S.syllabi[c.code] || []; return `<li data-drop="sylfile" data-code="${esc(c.code)}">
+          <div class="ibox" style="width:40px;height:40px;${files.length ? 'background:#13351F' : ''}">${files.length ? icon('check', 18, '#3BE08A', 3) : icon('file', 18, '#7FA6FF')}</div>
+          <div style="flex:1 1 220px;min-width:0"><strong>${esc(c.code)}</strong><div class="mut" style="font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${files.length ? esc(files[0].name) : 'Add the syllabus for this class'}</div></div>
+          <label class="btn ${files.length ? 'sec' : 'pri'} sm">${icon('upload', 14)}${files.length ? 'Replace' : 'Add syllabus'}<input type="file" class="sr" accept=".pdf,.docx,.txt,.md" data-in="sylfile" data-code="${esc(c.code)}"></label>
+          <button class="btn sec sm iconbtn" data-act="rmCourse" data-code="${esc(c.code)}" aria-label="Remove ${esc(c.code)}">${icon('x', 14)}</button></li>`; }).join('')}</ul>` : ''}
+        <form class="row pad-s" data-form="course" style="border-top:1px solid #1D2A52"><label class="sr" for="mcode">Course code</label>
+          <input id="mcode" class="field" style="flex:1 1 220px;min-height:42px" placeholder="Course code, e.g. NBAY 5975" autocomplete="off">
+          <button class="btn sec sm" type="submit">${icon('plus', 14)}Add class</button></form></section>
+      </main>${footer('landing', ev.length ? 'syllabi' : 'reading', 'Continue', !ready)}`;
   },
 
   reading() {
@@ -344,7 +361,7 @@ const VIEWS = {
       ${progressList(steps)}
       ${p.error ? `<div class="note">${icon('alert', 18, '#FFB547')}<span>${esc(p.error)}</span></div>` : ''}
       <div class="card pad-s log" id="log">${esc((p.log || []).join('\n'))}</div>
-      </main>${footer('syllabi', 'confirm', 'Review my semester', !p.done)}`;
+      </main>${footer(events().length ? 'syllabi' : 'canvas', 'confirm', 'Review my semester', !p.done)}`;
   },
 
   confirm() {
@@ -355,7 +372,7 @@ const VIEWS = {
           ${c.hasSyllabus ? `<span class="ok" style="font-size:12px;font-weight:700">${icon('check', 13)} Syllabus</span>` : `<button class="chip sm" data-act="go" data-to="syllabi" style="color:#FFB547;border-color:#6B4E1A">${icon('upload', 13, '#FFB547')}No syllabus · add</button>`}</div>
         <label class="sr" for="ct-${esc(c.code)}">Course name for ${esc(c.code)}</label>
         <input id="ct-${esc(c.code)}" class="field" style="min-height:38px;font-size:14px" data-in="ctitle" data-code="${esc(c.code)}" value="${esc(c.title)}" placeholder="Add the course name">
-        <span class="mut" style="font-size:13px">${c.events.length} deadlines${c.topics.length ? ` · ${c.topics.length} classes from syllabus` : ''}</span>
+        <span class="mut" style="font-size:13px">${c.manual ? 'Added by hand' : `${c.events.length} deadlines`}${c.topics.length ? ` · ${c.topics.length} classes from syllabus` : ''}</span>
         ${c.next ? `<span style="font-size:13px;font-weight:600;color:#FFB547">Next: ${esc(c.next.title)} · ${fmtDate(c.next.date)}</span>` : '<span class="mut" style="font-size:13px">Nothing upcoming</span>'}</div>`).join('')}</div>
       <section class="card pad col"><strong>Time you can give most days</strong>
         <div class="row" role="radiogroup" aria-label="Minutes per day">${[10, 20, 30].map((m) => `<button class="chip ${S.minutes === m ? 'sel' : ''}" role="radio" aria-checked="${S.minutes === m}" data-act="minutes" data-m="${m}">${m} min</button>`).join('')}</div>
@@ -1329,8 +1346,8 @@ async function runSemester() {
   const log = (m) => { p.log.push(m); const el = document.getElementById('log'); if (el) el.textContent = p.log.join('\n'); };
   const ev = events();
   const cl = courseList();
-  log(`Parsed ${ev.length} calendar items across ${cl.length} courses`);
-  p.ics = 'done'; p.nIcs = `${ev.length} deadlines`; render();
+  log(ev.length ? `Parsed ${ev.length} calendar items across ${cl.length} courses` : `No calendar: ${cl.length} course${cl.length === 1 ? '' : 's'} added by hand, dated from their syllabi`);
+  p.ics = 'done'; p.nIcs = ev.length ? `${ev.length} deadlines` : 'skipped'; render();
   const withSyl = cl.filter((c) => (S.syllabi[c.code] || []).length);
   if (S.demo && settings.demoMode) {
     // Demo: Advanced Strategic Analysis is read in full (pre-read for the demo); other courses get their names only.
@@ -1483,6 +1500,7 @@ $app.addEventListener('click', async (e) => {
   if (a === 'demoNext') return demoNext();
   if (a === 'demoBack') return demoBack();
   if (a === 'go') { if (d.to === 'reading') T.semester = null; if (S.view === 'interests' && d.to === 'tree') { S.selectedCourse = PLAN; S.selectedNode = null; } return go(d.to); } // after interests, the skill trees open on Game plan
+  if (a === 'rmCourse') { S.manual = (S.manual || []).filter((c) => c !== d.code); delete S.syllabi[d.code]; S.courses = S.courses.filter((x) => x.code !== d.code); T.semester = null; save(); return render(); }
   if (a === 'rmSyl') { (S.syllabi[d.code] || []).splice(+d.i, 1); S.courses = S.courses.filter((x) => x.code !== d.code); T.semester = null; save(); return render(); }
   if (a === 'sampleIcs') { await loadSample(); attachDemoSyllabi(); save(); return render(); }
   if (a === 'minutes') { S.minutes = +d.m; save(); return render(); }
@@ -1538,6 +1556,14 @@ $app.addEventListener('change', (e) => {
 $app.addEventListener('submit', (e) => {
   e.preventDefault();
   const f = e.target.dataset.form;
+  if (f === 'course') {
+    // "nbay5975" or "NBAY  5975" -> "NBAY 5975"
+    const code = e.target.querySelector('input').value.trim().toUpperCase().replace(/\s+/g, ' ').replace(/^([A-Z]+)\s?(\d)/, '$1 $2');
+    if (!code) return;
+    if (courseList().some((c) => sameCourse(c.code, code))) return toast(`${code} is already in your list.`);
+    (S.manual ||= []).push(code); T.semester = null; save(); render();
+    document.getElementById('mcode')?.focus();
+  }
   if (f === 'interest') { const v = e.target.querySelector('input').value.trim(); if (v) startDrill(v); }
   if (f === 'other') { const v = e.target.querySelector('input').value.trim(); if (v) pickInterest(T.drill.path.length, v); }
   if (f === 'swap') { const v = e.target.querySelector('input').value.trim(); if (v) runSwap([v]); }
