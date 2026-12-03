@@ -1,6 +1,6 @@
 // Claude API client and the Lumo lesson pipeline.
 // Calls go straight from the browser with the student's own key (demo only).
-import * as mock from './mock.js?v=202612030408';
+import * as mock from './mock.js?v=202612030427';
 
 const API = 'https://api.anthropic.com/v1/messages';
 const ruleCache = {};
@@ -277,6 +277,8 @@ Set whole_course to true, with empty covers, if the file is a general course doc
 }
 
 // ---------- Lesson pipeline ----------
+// Hybrid: the fast model reads the lecture and checks the lesson; the main model chooses
+// the angle and writes the lesson (what the student sees). Grading and page mapping are fast too.
 export async function readLecture({ node, material, onLog, skipCoverage }) {
   if (settings.demoMode) return mock.readLecture(node, onLog);
   const system = await rules('00-core', 'course-materials', 'fidelity');
@@ -290,7 +292,7 @@ Return JSON only:
  "objectives": [{"id": "c1", "name": "2-3 word name", "text": "objective in the course's own terms", "page": "p. 3"}],
  "locked_facts": [{"id": "f1", "concept": "c1", "text": "definition / formula / term / answer", "page": "p. 3", "quote": "short supporting passage from the material, max 40 words"}]}
 Exactly 3 objectives if the material supports 3, otherwise fewer.`;
-  return ask('Reading the lecture', { system, user, maxTokens: 12000, onLog });
+  return ask('Reading the lecture', { system, user, model: settings.fastModel, maxTokens: 12000, onLog });
 }
 
 export async function chooseAngle({ node, lecture, interests, recent = [], forceInterest, onLog }) {
@@ -362,7 +364,7 @@ Fact sheet: ${JSON.stringify(angle.fact_sheet)}
 Avoid list: ${JSON.stringify(angle.avoid)}
 Lesson to check: ${JSON.stringify(lesson)}
 Return JSON only: {"pass": true, "blocking_failures": [{"card": "", "check": 0, "claim": "", "fix": ""}], "warnings": [{"card": "", "note": ""}]}`;
-  return ask('Checking the lesson', { system, user: user + '\nKeep each claim and fix under 25 words. If everything passes, return empty lists.', maxTokens: 10000, webSearch: 3, onLog, usageStep: recheck ? 'Checking the lesson (fix round)' : 'Checking the lesson' });
+  return ask('Checking the lesson', { system, user: user + '\nKeep each claim and fix under 25 words. If everything passes, return empty lists.', model: settings.fastModel, maxTokens: 10000, webSearch: 3, onLog, usageStep: recheck ? 'Checking the lesson (fix round)' : 'Checking the lesson' });
 }
 
 // Explain-it boss round: grade a written or spoken answer against the 3 core learnings.
