@@ -7,7 +7,8 @@
 export const DEMO_CODE = 'NBAY 5975';
 export const DEMO_TITLE = 'Advanced Strategic Analysis';
 export const DEMO_TODAY = '2026-08-19';
-export const DEMO_INTERESTS = [['Gaming', 'Consoles', 'Nintendo'], ['Gaming', 'Battle royale', 'Fortnite'], ['Gaming', 'Platforms', 'Roblox']];
+// Gaming paths the pre-made lessons are set in (shown on the angle).
+const DEMO_INTERESTS = [['Gaming', 'Consoles', 'Nintendo'], ['Gaming', 'Battle royale', 'Fortnite'], ['Gaming', 'Platforms', 'Roblox']];
 
 // The agent's research library: the Business of Gaming cases and articles.
 export const LIBRARY = [

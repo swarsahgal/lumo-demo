@@ -1,6 +1,6 @@
 // Claude API client and the Lumo lesson pipeline.
 // Calls go straight from the browser with the student's own key (demo only).
-import * as mock from './mock.js?v=202612030350';
+import * as mock from './mock.js?v=202612030351';
 
 const API = 'https://api.anthropic.com/v1/messages';
 const ruleCache = {};
@@ -294,7 +294,7 @@ Exactly 3 objectives if the material supports 3, otherwise fewer.`;
 }
 
 export async function chooseAngle({ node, lecture, interests, recent = [], forceInterest, onLog }) {
-  if (settings.demoMode) return mock.chooseAngle(forceInterest, node, onLog);
+  if (settings.demoMode) return mock.chooseAngle(forceInterest, node, onLog, interests);
   const system = await rules('00-core', 'interest-selection', 'lenses', 'research', 'fidelity', 'safety');
   onLog?.('Weighing every level of your interests');
   const pool = forceInterest ? [forceInterest] : interests;

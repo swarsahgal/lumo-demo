@@ -1,9 +1,9 @@
-import { esc, icon, LOGO, setupHeader, toast } from './ui.js?v=202612030350';
-import { parseICS, groupByCourse, daysBetween, fmtDate, classify } from './ics.js?v=202612030350';
-import { extractText, markParts } from './files.js?v=202612030350';
-import * as api from './api.js?v=202612030350';
-import { settings } from './api.js?v=202612030350';
-import { DEMO_CODE, DEMO_TITLE, DEMO_TODAY, DEMO_INTERESTS, DEMO_META, DEMO_SYLLABUS, DEMO_FILES } from './demo-data.js?v=202612030350';
+import { esc, icon, LOGO, setupHeader, toast } from './ui.js?v=202612030351';
+import { parseICS, groupByCourse, daysBetween, fmtDate, classify } from './ics.js?v=202612030351';
+import { extractText, markParts } from './files.js?v=202612030351';
+import * as api from './api.js?v=202612030351';
+import { settings } from './api.js?v=202612030351';
+import { DEMO_CODE, DEMO_TITLE, DEMO_TODAY, DEMO_META, DEMO_SYLLABUS, DEMO_FILES } from './demo-data.js?v=202612030351';
 
 const $app = document.getElementById('app');
 const VERSION = new URL(import.meta.url).searchParams.get('v') || 'dev';
@@ -1564,7 +1564,7 @@ async function startDemo() {
   settings.demoMode = true;
   if (!S.demo && (S.icsText || S.courses.length || Object.keys(S.lessons || {}).length)) localStorage.setItem('lumo.livebackup', JSON.stringify(S));
   const [ics, courses] = await Promise.all([fetch('data/sample-fall-2026.ics').then((r) => r.text()), fetch('data/sample-courses.json').then((r) => r.json())]);
-  S = { ...blank(), demo: true, icsText: ics, icsName: 'lumo-demo-fall-2026.ics', sampleCourses: courses, today: DEMO_TODAY, interests: structuredClone(DEMO_INTERESTS),
+  S = { ...blank(), demo: true, icsText: ics, icsName: 'lumo-demo-fall-2026.ics', sampleCourses: courses, today: DEMO_TODAY, interests: [],
     syllabi: { [DEMO_CODE]: [{ ...DEMO_SYLLABUS }] }, courseTitles: { [DEMO_CODE]: DEMO_TITLE }, selectedCourse: DEMO_CODE };
   S.courses = [{ code: DEMO_CODE, sig: sigOf(S.syllabi[DEMO_CODE]), v: SYLLABUS_V, ...structuredClone(DEMO_META) }];
   T = {};
@@ -1572,7 +1572,8 @@ async function startDemo() {
   const bySession = new Map([...(c?.events || []), ...(c?.extras || [])].filter((e) => e.session && e.sessionNo).map((e) => [e.sessionNo, e.uid]));
   S.materials[c?.code || DEMO_CODE] = DEMO_FILES.map((f) => ({ name: f.name, text: f.text, nodes: f.sessions.map((n) => bySession.get(String(n))).filter(Boolean), pagesV: PAGEMAP_V }));
   if (c) S.selectedCourse = c.code;
-  save(); go('tree');
+  // Interests are picked live in the demo; the lessons still follow the gaming cases.
+  save(); go('interests');
 }
 function leaveDemo() {
   const b = localStorage.getItem('lumo.livebackup');
