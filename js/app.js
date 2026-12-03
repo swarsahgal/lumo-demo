@@ -1,8 +1,8 @@
-import { esc, icon, LOGO, setupHeader, toast } from './ui.js?v=202612030219';
-import { parseICS, groupByCourse, daysBetween, fmtDate, classify } from './ics.js?v=202612030219';
-import { extractText, markParts } from './files.js?v=202612030219';
-import * as api from './api.js?v=202612030219';
-import { settings } from './api.js?v=202612030219';
+import { esc, icon, LOGO, setupHeader, toast } from './ui.js?v=202612030228';
+import { parseICS, groupByCourse, daysBetween, fmtDate, classify } from './ics.js?v=202612030228';
+import { extractText, markParts } from './files.js?v=202612030228';
+import * as api from './api.js?v=202612030228';
+import { settings } from './api.js?v=202612030228';
 
 const $app = document.getElementById('app');
 const VERSION = new URL(import.meta.url).searchParams.get('v') || 'dev';
@@ -1200,9 +1200,9 @@ async function runSemester() {
 // ---------------- Files ----------------
 async function addMaterials(code, files, nodeId) {
   let ok = false;
-  for (const f of files) {
+  for (const upload of files) {
     try {
-      const r = await extractText(f);
+      const r = await extractText(upload);
       const f = { name: r.name, text: r.text.slice(0, 200000) };
       // Added from a lesson: it's that lesson's, unless the page map finds it covers more sessions.
       setNodes(f, nodeId !== undefined ? [nodeId] : guessLessons(code, f));
