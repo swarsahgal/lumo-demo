@@ -1,22 +1,22 @@
-import { esc, icon, LOGO, setupHeader, toast } from './ui.js?v=202612031130';
-import { parseICS, groupByCourse, daysBetween, fmtDate, classify } from './ics.js?v=202612031130';
-import { extractText, markParts, ACCEPT } from './files.js?v=202612031130';
-import * as api from './api.js?v=202612031130';
-import { settings } from './api.js?v=202612031130';
-import { track, demoLink, invite } from './track.js?v=202612031130';
-import { DEMO_CODE, DEMO_TITLE, DEMO_TODAY, DEMO_META, DEMO_SYLLABUS, DEMO_FILES, DEMO_SYLLABI } from './demo-data.js?v=202612031130';
+import { esc, icon, LOGO, setupHeader, toast } from './ui.js?v=202612031132';
+import { parseICS, groupByCourse, daysBetween, fmtDate, classify } from './ics.js?v=202612031132';
+import { extractText, markParts, ACCEPT } from './files.js?v=202612031132';
+import * as api from './api.js?v=202612031132';
+import { settings } from './api.js?v=202612031132';
+import { track, demoLink, invite } from './track.js?v=202612031132';
+import { DEMO_CODE, DEMO_TITLE, DEMO_TODAY, DEMO_META, DEMO_SYLLABUS, DEMO_FILES, DEMO_SYLLABI } from './demo-data.js?v=202612031132';
 
 const $app = document.getElementById('app');
 const VERSION = new URL(import.meta.url).searchParams.get('v') || 'dev';
 const XP = { item: 10, retry: 5, boss: 20, explain: 30, clear: 20 };
 
 // ---------------- State ----------------
-// "Today" for planning: the date set in Settings (kept across resets), else the real date.
+// "Today" for planning: the date set in Settings (kept across resets), else Aug 19, 2026.
 // Demo mode keeps its own fixed date in S.today.
+const DEFAULT_TODAY = '2026-08-19';
 function savedToday() {
   const v = localStorage.getItem('lumo.today');
-  if (/^\d{4}-\d{2}-\d{2}$/.test(v || '')) return v;
-  const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  return /^\d{4}-\d{2}-\d{2}$/.test(v || '') ? v : DEFAULT_TODAY;
 }
 const blank = () => ({
   view: 'landing', today: savedToday(), syllabi: {}, icsText: '', icsName: '', sampleCourses: null,

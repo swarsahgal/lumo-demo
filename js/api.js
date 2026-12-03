@@ -1,6 +1,6 @@
 // Claude API client and the Lumo lesson pipeline.
 // Calls go straight from the browser with the student's own key (demo only).
-import * as mock from './mock.js?v=202612031130';
+import * as mock from './mock.js?v=202612031132';
 
 const API = 'https://api.anthropic.com/v1/messages';
 // Lumo's key proxy (proxy/worker.js). When set, live mode works with no key; a key in Settings still goes direct.
