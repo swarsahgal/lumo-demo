@@ -41,7 +41,7 @@ export function icon(name, size = 18, color, sw = 2) {
 export const LOGO = `<button class="logo" data-act="home" aria-label="Lumo home"><span class="mark">${icon('spark', 20, '#fff')}</span>Lumo</button>`;
 
 export function setupHeader(n) {
-  const names = ['Syllabi', 'Canvas', 'Review', 'Materials', 'Interests'];
+  const names = ['Canvas', 'Syllabi', 'Review', 'Materials', 'Interests'];
   const items = names.map((nm, i) => {
     const k = i + 1;
     const cls = k < n ? 'done' : k === n ? 'on' : '';

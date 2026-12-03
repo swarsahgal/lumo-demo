@@ -105,18 +105,16 @@ Return JSON only:
   return ask('Interest suggestions', { system, user, model: settings.fastModel, maxTokens: 600 });
 }
 
-// ---------- Syllabi ----------
-export async function readSyllabi(syllabi, courseCodes, onLog) {
-  if (settings.demoMode || !syllabi.length) return { courses: [] };
+// ---------- Syllabi (one per course, course already known from Canvas) ----------
+export async function readSyllabus(code, files) {
   const system = await rules('00-core', 'semester-intake');
-  const docs = syllabi.map((s) => `### ${s.name}\n${s.text.slice(0, 60000)}`).join('\n\n');
-  onLog?.('Reading syllabi');
-  const user = `Course codes found in the Canvas calendar: ${JSON.stringify(courseCodes)}.
-Syllabi:\n${docs}
+  const docs = files.map((s) => `### ${s.name}\n${s.text.slice(0, 80000)}`).join('\n\n');
+  const user = `This is the syllabus for the Canvas course ${code}.
+${docs}
 Return JSON only:
-{"courses": [{"code": "use the matching Canvas code from the list above exactly when the subject and number match, even if the syllabus writes it differently", "title": "course title", "topics": [{"week": "1", "title": "topic", "page": "p. 2"}], "assessments": [{"name": "", "date": "", "weight": "", "page": ""}]}]}
-Use only what the syllabi say. Leave unknown fields empty.`;
-  return ask('Reading syllabi', { system, user, maxTokens: 8000 });
+{"title": "the course title as the syllabus states it", "topics": [{"week": "1", "title": "topic", "page": "p. 2"}], "assessments": [{"name": "", "date": "", "weight": "", "page": ""}]}
+Use only what the syllabus says. Leave unknown fields empty.`;
+  return ask(`Reading the ${code} syllabus`, { system, user, maxTokens: 6000 });
 }
 
 // ---------- Lesson pipeline ----------

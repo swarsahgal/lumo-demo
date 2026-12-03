@@ -9,7 +9,7 @@ const XP = { item: 10, retry: 5, boss: 20, clear: 20 };
 
 // ---------------- State ----------------
 const blank = () => ({
-  view: 'landing', today: '2026-08-19', syllabi: [], icsText: '', icsName: '', sampleCourses: null,
+  view: 'landing', today: '2026-08-19', syllabi: {}, icsText: '', icsName: '', sampleCourses: null,
   courses: [], minutes: 20, materials: {}, interests: [], tone: 'Hype', formats: ['Read', 'Hands-on'],
   courseTitles: {}, xp: 0, cleared: {}, cards: [], recentAngles: [], flags: [], selectedCourse: null, selectedNode: null,
 });
@@ -17,7 +17,11 @@ let S = load();
 let T = {}; // transient (not saved): drill-down, pipeline, lesson play state
 
 function load() {
-  try { return { ...blank(), ...JSON.parse(localStorage.getItem('lumo.state') || '{}') }; } catch { return blank(); }
+  try {
+    const s = { ...blank(), ...JSON.parse(localStorage.getItem('lumo.state') || '{}') };
+    if (Array.isArray(s.syllabi)) s.syllabi = {}; // old shape: one unsorted list
+    return s;
+  } catch { return blank(); }
 }
 function save() {
   try { localStorage.setItem('lumo.state', JSON.stringify(S)); }
@@ -31,7 +35,7 @@ function courseList() {
   return groups.map((g) => {
     const meta = S.courses.find((c) => sameCourse(c.code, g.code)) || (S.sampleCourses || {})[g.code] || {};
     const upcoming = g.events.filter((e) => e.date >= startOfDay(today()));
-    const fromSyllabus = S.courses.some((c) => sameCourse(c.code, g.code));
+    const fromSyllabus = (S.syllabi[g.code] || []).length > 0;
     return { code: g.code, title: (S.courseTitles || {})[g.code] || meta.title || '', topics: meta.topics || [], hasSyllabus: fromSyllabus, events: g.events, upcoming, next: upcoming[0] };
   }).sort((a, b) => (a.next?.date || 9e15) - (b.next?.date || 9e15));
 }
@@ -65,13 +69,13 @@ const VIEWS = {
         <div class="col" style="flex:1 1 440px;gap:22px">
           <span class="tag">For undergrad and grad students</span>
           <h1 style="font-size:58px;line-height:1.02">Every lecture,<br>levelled up in<br><span style="color:#5B8CFF">your world.</span></h1>
-          <p class="mut" style="font-size:18px;max-width:520px">Drop in your syllabi and Canvas calendar. Lumo turns each lecture into a skill path set in the real world of what you love: same concepts, same answers, a world you want to spend time in.</p>
+          <p class="mut" style="font-size:18px;max-width:520px">Drop in your Canvas calendar and syllabi. Lumo turns each lecture into a skill path set in the real world of what you love: same concepts, same answers, a world you want to spend time in.</p>
           <div class="row"><button class="btn pri" data-act="start" style="min-height:56px;padding:0 28px;font-size:16px">Start with your semester ${icon('arrow')}</button>
           <button class="btn sec" data-act="demo" style="min-height:56px">Try demo mode</button></div>
           <p class="mut" style="font-size:13px">${settings.key ? 'API key saved in this browser.' : 'Live mode needs an Anthropic API key (Settings). Demo mode runs without one.'}</p>
         </div>
         <div class="col" style="flex:1 1 380px">
-          ${[['cal', 'Bring your semester', 'Syllabi and your Canvas feed become skill trees with real deadlines.'],
+          ${[['cal', 'Bring your semester', 'Your Canvas calendar and syllabi become skill trees with real deadlines.'],
             ['game', 'Tell us what you love', 'Type anything. Lumo helps you get specific, branch by branch.'],
             ['search', 'Grounded in the real world', 'The agent researches your interest and cites its sources. Course facts stay locked to your reading.'],
             ['tree', 'Clear the skill path', 'Hook, three concepts, a boss. One sitting, done.']].map(([i, t, d]) =>
@@ -82,39 +86,48 @@ const VIEWS = {
   },
 
   syllabi() {
-    return `${setupHeader(1)}<main class="main narrow">
-      <div class="col"><span class="tag">Step 1 of 5</span><h1>Drop in every syllabus for this term</h1>
-      <p class="mut" style="font-size:16px">PDF, Word or text. Lumo pulls topics, deadlines and grading weights. Optional: your Canvas calendar alone also works.</p></div>
-      ${dropzone('syllabi', 'Drag syllabi here, or browse', 'PDF, .docx or .txt · several at once', true)}
-      <section class="card" aria-label="Uploaded syllabi"><div class="row pad-s" style="justify-content:space-between"><strong>${S.syllabi.length} file${S.syllabi.length === 1 ? '' : 's'}</strong><span class="mut" style="font-size:14px">Read in your browser</span></div>
-      <ul class="list">${S.syllabi.map((s, i) => `<li><div class="ibox" style="width:38px;height:38px">${icon('file', 18, '#7FA6FF')}</div><div style="flex:1"><strong>${esc(s.name)}</strong><p class="mut" style="font-size:13px">${Math.round(s.text.length / 1000)}k characters</p></div><span class="ok" style="font-weight:700;font-size:13px">${icon('check', 15)} Read</span><button class="btn sec sm" data-act="rmSyl" data-i="${i}" aria-label="Remove ${esc(s.name)}">${icon('x', 14)}</button></li>`).join('') || '<li class="mut">No syllabi yet</li>'}</ul></section>
-      </main>${footer('landing', 'canvas', S.syllabi.length ? 'Continue' : 'Skip for now')}`;
+    const cl = courseList();
+    if (!cl.length) return `${setupHeader(2)}<main class="main narrow"><h1>Add your Canvas calendar first</h1><p class="mut">Lumo needs it to know which courses you're taking.</p><button class="btn pri" data-act="go" data-to="canvas" style="align-self:flex-start">Go to Canvas step</button></main>`;
+    const done = cl.filter((c) => (S.syllabi[c.code] || []).length).length;
+    return `${setupHeader(2)}<main class="main narrow">
+      <div class="col"><span class="tag">Step 2 of 5</span><h1>Add a syllabus for each course</h1>
+      <p class="mut" style="font-size:16px">We found ${cl.length} course${cl.length === 1 ? '' : 's'} in your calendar. Drop each syllabus on its course. Lumo pulls the course name, weekly topics and grading weights. Skip any you don't have.</p></div>
+      <section class="card" aria-label="Syllabus per course"><div class="row pad-s" style="justify-content:space-between"><strong>${done} of ${cl.length} courses have a syllabus</strong><span class="mut" style="font-size:13px">PDF, .docx or .txt · read in your browser</span></div>
+      <ul class="list">${cl.map((c) => {
+        const files = S.syllabi[c.code] || [];
+        return `<li data-drop="sylfile" data-code="${esc(c.code)}" style="align-items:center">
+          <div class="ibox" style="width:40px;height:40px;${files.length ? 'background:#13351F' : ''}">${files.length ? icon('check', 18, '#3BE08A', 3) : icon('file', 18, '#7FA6FF')}</div>
+          <div style="flex:1 1 260px"><strong>${esc(c.code)}</strong> <span class="mut" style="font-size:13px">${c.events.length} deadlines${c.next ? ' · next ' + fmtDate(c.next.date) : ''}</span>
+            <div class="row" style="margin-top:6px">${files.map((f, i) => `<span class="chip sm static">${icon('file', 13, '#7FA6FF')}${esc(f.name)}<button class="btn sm" style="min-height:24px;padding:0 4px" data-act="rmSyl" data-code="${esc(c.code)}" data-i="${i}" aria-label="Remove ${esc(f.name)}">${icon('x', 12)}</button></span>`).join('') || '<span class="mut" style="font-size:13px">Drop the syllabus here, or choose a file</span>'}</div></div>
+          <label class="btn ${files.length ? 'sec' : 'pri'} sm">${icon('upload', 14)}${files.length ? 'Replace' : 'Add syllabus'}<input type="file" class="sr" accept=".pdf,.docx,.txt,.md" data-in="sylfile" data-code="${esc(c.code)}"></label></li>`;
+      }).join('')}</ul></section>
+      </main>${footer('canvas', 'reading', done ? 'Continue' : 'Continue without syllabi')}`;
   },
 
   canvas() {
     const ev = events();
     const cl = courseList();
-    return `${setupHeader(2)}<main class="main narrow">
-      <div class="col"><span class="tag">Step 2 of 5</span><h1>Link your Canvas calendar</h1><p class="mut" style="font-size:16px">Real due dates power the countdowns on every skill tree.</p></div>
+    return `${setupHeader(1)}<main class="main narrow">
+      <div class="col"><span class="tag">Step 1 of 5</span><h1>Start with your Canvas calendar</h1><p class="mut" style="font-size:16px">Lumo finds every course and real due date in it. Next, you'll add a syllabus for each course it finds.</p></div>
       ${dropzone('ics', 'Drop your Canvas .ics file', 'In Canvas: Calendar › Calendar Feed › download the file', false, '.ics')}
       <div class="row"><button class="btn sec" data-act="sampleIcs">${icon('cal', 16)}Use the sample Fall 2026 calendar</button>
       <span class="mut" style="font-size:13px">Feed links can't be fetched from a static page, so upload the file.</span></div>
       ${ev.length ? `<section class="card pad glowcard col"><div class="row" style="justify-content:space-between"><div class="row"><span class="dot done">${icon('check', 14, '#3BE08A', 3)}</span><strong class="d" style="font-size:20px">${ev.length} deadlines found</strong></div><span class="mut">${fmtDate(ev[0].date)} to ${fmtDate(ev[ev.length - 1].date)} · ${cl.length} courses</span></div>
         <div class="row">${cl.map((c) => `<span class="chip static">${esc(c.code)} <span class="mut">${c.events.length}</span></span>`).join('')}</div>
         <p class="mut" style="font-size:13px">${icon('shield', 14, '#7FA6FF')} Read in your browser. Lumo uses titles and dates only.</p></section>` : ''}
-      </main>${footer('syllabi', 'reading', 'Continue', !ev.length)}`;
+      </main>${footer('landing', 'syllabi', 'Continue', !ev.length)}`;
   },
 
   reading() {
     const p = T.semester || {};
     if (!p.started) T.afterRender = runSemester;
-    const steps = [['Read syllabi', p.syl], ['Matched Canvas deadlines', p.ics], ['Built a skill tree per course', p.tree]];
+    const steps = [['Read your Canvas deadlines', p.ics, p.nIcs], ['Read each course syllabus', p.syl, p.nSyl], ['Built a skill tree per course', p.tree]];
     return `${setupHeader(2)}<main class="main narrow">
       <div class="row" style="gap:16px;flex-wrap:nowrap"><div class="orb">${icon('spark', 26, '#fff')}</div><div class="col" style="gap:4px"><h1>Growing your skill trees</h1><p class="mut">Watch it work.</p></div></div>
       ${progressList(steps)}
       ${p.error ? `<div class="note">${icon('alert', 18, '#FFB547')}<span>${esc(p.error)}</span></div>` : ''}
       <div class="card pad-s log" id="log">${esc((p.log || []).join('\n'))}</div>
-      </main>${footer('canvas', 'confirm', 'Review my semester', !p.done)}`;
+      </main>${footer('syllabi', 'confirm', 'Review my semester', !p.done)}`;
   },
 
   confirm() {
@@ -553,27 +566,31 @@ async function runSemester() {
   const p = T.semester = { started: true, log: [], syl: null, ics: 'run', tree: null };
   const log = (m) => { p.log.push(m); const el = document.getElementById('log'); if (el) el.textContent = p.log.join('\n'); };
   const ev = events();
-  log(`Parsed ${ev.length} calendar items`);
-  p.ics = 'done'; render();
-  if (S.syllabi.length && settings.demoMode) {
+  const cl = courseList();
+  log(`Parsed ${ev.length} calendar items across ${cl.length} courses`);
+  p.ics = 'done'; p.nIcs = `${ev.length} deadlines`; render();
+  const withSyl = cl.filter((c) => (S.syllabi[c.code] || []).length);
+  if (!withSyl.length) { p.syl = 'done'; p.nSyl = 'none added'; log('No syllabi: using the calendar alone'); }
+  else if (settings.demoMode) {
     p.syl = 'err';
     p.error = 'Demo mode is on, so the agent did not read your syllabi. Turn demo mode off in Settings (with your API key added), then go Back and Continue to read them.';
     log('Demo mode: syllabi skipped');
-  } else if (S.syllabi.length) {
+  } else {
     p.syl = 'run'; render();
-    try {
-      const codes = groupByCourse(ev).map((g) => g.code);
-      const r = await api.readSyllabi(S.syllabi, codes, log);
-      S.courses = r.courses || [];
-      const matched = codes.filter((c) => S.courses.some((x) => sameCourse(x.code, c)));
-      log(`Found ${S.courses.length} course(s) in syllabi: ${S.courses.map((x) => x.code + (x.title ? ' (' + x.title + ')' : '')).join(', ') || 'none'}`);
-      log(`Matched to Canvas: ${matched.join(', ') || 'none'}`);
-      const unmatched = S.courses.filter((x) => !codes.some((c) => sameCourse(x.code, c)));
-      if (unmatched.length) log(`Not matched to any Canvas course: ${unmatched.map((x) => x.code).join(', ')}`);
-      p.syl = S.courses.length ? 'done' : 'err';
-      if (!S.courses.length) p.error = 'The agent could not find course details in those files. You can add course names on the next screen.';
-    } catch (e) { p.syl = 'err'; p.error = 'Syllabi: ' + e.message + ' You can continue with the calendar alone.'; }
-  } else { p.syl = 'done'; log('No syllabi: using the calendar alone'); }
+    let ok = 0; const failed = [];
+    for (const c of withSyl) {
+      try {
+        log(`Reading the ${c.code} syllabus`);
+        const r = await api.readSyllabus(c.code, S.syllabi[c.code]);
+        S.courses = S.courses.filter((x) => x.code !== c.code).concat([{ code: c.code, ...r }]);
+        if (r.title && !(S.courseTitles || {})[c.code]) (S.courseTitles ||= {})[c.code] = r.title;
+        log(`  ${c.code}: ${r.title || 'no title found'} · ${(r.topics || []).length} topics · ${(r.assessments || []).length} graded items`);
+        ok++; p.nSyl = `${ok} of ${withSyl.length}`; render();
+      } catch (e) { failed.push(c.code); log(`  ${c.code}: ${e.message}`); }
+    }
+    p.syl = failed.length ? 'err' : 'done';
+    if (failed.length) p.error = `Couldn't read the syllabus for ${failed.join(', ')}. You can add those course names by hand on the next screen.`;
+  }
   p.tree = 'done'; p.done = true; log('Skill trees ready'); save(); render();
 }
 
@@ -587,8 +604,10 @@ async function addMaterials(code, files) {
   save(); return ok;
 }
 async function handleFiles(kind, files, code) {
-  if (kind === 'syllabi') {
-    for (const f of files) { try { const r = await extractText(f); S.syllabi.push(r); } catch (e) { toast(e.message); } }
+  if (kind === 'sylfile') {
+    const f = files[0]; if (!f || !code) return;
+    try { const r = await extractText(f); S.syllabi[code] = [{ name: r.name, text: r.text.slice(0, 150000) }]; T.semester = null; }
+    catch (e) { toast(e.message); }
     save(); render();
   } else if (kind === 'ics') {
     const f = files[0]; if (!f) return;
@@ -630,10 +649,10 @@ $app.addEventListener('click', async (e) => {
   const a = b.dataset.act; const d = b.dataset;
   if (a === 'home') return go('landing');
   if (a === 'settings') return settingsModal();
-  if (a === 'start') return go('syllabi');
+  if (a === 'start') return go('canvas');
   if (a === 'demo') { settings.demoMode = true; if (!S.icsText) await loadSample(); if (!S.interests.length) S.interests = [['Gaming', 'PC', 'Shooters', 'Looter shooters', 'Destiny 2'], ['Sports', 'Basketball', 'NBA']]; S.selectedCourse = 'TECHIE 5310'; return go('tree'); }
   if (a === 'go') { if (d.to === 'reading') T.semester = null; return go(d.to); }
-  if (a === 'rmSyl') { S.syllabi.splice(+d.i, 1); save(); return render(); }
+  if (a === 'rmSyl') { (S.syllabi[d.code] || []).splice(+d.i, 1); T.semester = null; save(); return render(); }
   if (a === 'sampleIcs') { await loadSample(); return render(); }
   if (a === 'minutes') { S.minutes = +d.m; save(); return render(); }
   if (a === 'rmMat') { S.materials[d.code].splice(+d.i, 1); save(); return render(); }
@@ -677,7 +696,7 @@ for (const ev of ['dragover', 'dragleave', 'drop']) {
     const z = e.target.closest('[data-drop]'); if (!z) return;
     e.preventDefault();
     z.classList.toggle('over', ev === 'dragover');
-    if (ev === 'drop') handleFiles(z.dataset.drop, e.dataTransfer.files);
+    if (ev === 'drop') handleFiles(z.dataset.drop, e.dataTransfer.files, z.dataset.code);
   });
 }
 

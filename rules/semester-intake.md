@@ -1,8 +1,10 @@
 # Semester intake: syllabi and the Canvas calendar
 
-## Inputs
-- One or more syllabi (PDF, Word, Google Doc export).
-- A Canvas calendar feed (.ics link or file).
+## Inputs, in this order
+1. The Canvas calendar (.ics). It defines the student's courses and real due dates.
+2. One syllabus per course found in the calendar (PDF, Word, Google Doc export). The
+   student attaches each syllabus to its course, so the course is already known: never
+   re-match a syllabus to a different course. A course may have no syllabus.
 
 ## From each syllabus, extract per course
 - Course code and title.
@@ -18,8 +20,8 @@ never fill it with a guess.
 - An all-day item is due by the end of that day in the student's time zone.
 - Ignore: placeholder or "TBD" events with no date, attendance records, items from past
   terms, and duplicate section copies of the same event.
-- Match each event to a syllabus course by course code. Events with no matching syllabus
-  still count; show them under their course code.
+- Group events by the course code in square brackets. Courses with no syllabus still
+  count; show them under their course code and let the student type the course name.
 
 ## Building the semester
 - Each syllabus topic becomes a lesson node. Assessments become checkpoint or boss nodes.
