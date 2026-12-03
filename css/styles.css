@@ -120,3 +120,17 @@ details summary{cursor:pointer}
 .usage tfoot td{border-bottom:0;font-weight:600}
 .topicline{font-size:12px;color:var(--blue3);overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 .tnode.marker{border-radius:16px;border:2px dashed var(--line2);background:transparent}
+/* Teach card */
+.defn{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.extile.hi,.exsteps li.hi{border-color:var(--ok)}
+.exval{font-size:26px;color:#9AA8CF}.exval.hi{color:var(--ok)}
+.hibadge{display:inline-flex;align-items:center;gap:4px;align-self:flex-start;font-size:12px;font-weight:700;color:var(--ok);background:#0F2A1C;border-radius:999px;padding:2px 8px}
+.exsteps{list-style:none;margin:0;padding:0;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:10px;counter-reset:s}
+.exsteps li{gap:4px;position:relative}
+@media (max-width:760px){.exsteps{grid-auto-flow:row}}
+.exparts{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.exparts li{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 14px;border-radius:12px;background:var(--s2);border:1px solid #2A3A6E;font-size:14px}
+.exparts li.hi{border-color:var(--ok)}
+.exparts .exval{font-size:16px;margin-left:auto}
+/* Explain-it round */
+.pip{width:28px;height:10px;border-radius:5px;background:#22305C}.pip.on{background:var(--ok)}

@@ -1,6 +1,6 @@
 // Claude API client and the Lumo lesson pipeline.
 // Calls go straight from the browser with the student's own key (demo only).
-import * as mock from './mock.js?v=202612030146';
+import * as mock from './mock.js?v=202612030205';
 
 const API = 'https://api.anthropic.com/v1/messages';
 const ruleCache = {};
@@ -301,13 +301,21 @@ const LESSON_SCHEMA = `{
  "title": "", "lens_tag": "<level> · <lens>", "illustrative_note": "e.g. Illustrative numbers, not Bungie's real figures. Empty if none",
  "hook": {"text": "the real puzzle in 1-2 sentences", "question": "ends with a question", "setting": "one short line placing the student in the scene"},
  "concepts": [{"id": "c1", "name": "", "source_page": "p. 3", "original_text": "the exact source passage",
-   "teach": {"heading": "the locked fact in plain words", "body": "1-2 sentences linking the example back to the concept",
-     "example": [{"label": "", "detail": "", "value": "", "best": true}]},
+   "teach": {"title": "the concept's short name, max 6 words, e.g. Complements: the sixth force",
+     "definition": "the locked fact in one plain sentence",
+     "example_label": "where the example is set, e.g. In the console business",
+     "layout": "compare (A vs B, one wins) | parts (the parts of a framework or list) | steps (a sequence or cause and effect) | single (one fact)",
+     "example": [{"label": "", "detail": "", "value": "a real number or short figure only, else empty", "highlight": false, "highlight_reason": "why it is highlighted, e.g. Creates more value / This example. Required when highlight is true"}],
+     "illustrative": false,
+     "why_it_matters": "one sentence that adds something new: the consequence or takeaway, not a restatement of the example"},
    "practice": [{"prompt": "", "options": ["", "", ""], "answer": 0, "why_right": "",
      "misconception": "the likely wrong idea behind the tempting wrong option",
      "reframe": {"title": "Try it from another angle", "explain": "", "bars": [{"label": "", "segments": [{"label": "", "value": 0, "kind": "cost|value|neutral"}]}]},
      "worked_example": "a similar item solved step by step"}]}],
- "boss": {"name": "", "setup": "", "rounds": [{"prompt": "", "options": ["", "", "", ""], "answer": 0, "explain": ""}]},
+ "boss": {"name": "", "setup": "", "rounds": [{"prompt": "", "options": ["", "", "", ""], "answer": 0, "explain": ""}],
+   "explain_round": {"prompt": "the final boss round: one open question, set in the same scenario, that the student answers in their own words (written or spoken) and that needs all 3 core learnings to answer well",
+     "points": [{"id": "k1", "concept": "c1", "learning": "one core learning, in the course's terms", "look_for": "what an answer must say to count as covering it (the idea, not exact words)"}],
+     "model_answer": "a strong 3-4 sentence answer covering all 3 points"}},
  "reward": {"card_name": "", "you_can_now": ["", "", ""]}
 }`;
 
@@ -321,7 +329,7 @@ Chosen angle: ${JSON.stringify({ level: angle.level, entity: angle.entity, lens:
 Fact sheet (the ONLY specific world facts you may state): ${JSON.stringify(angle.fact_sheet)}
 Avoid list: ${JSON.stringify(angle.avoid)}
 ${fixes ? 'The checker failed these items; fix them and keep everything else: ' + JSON.stringify(fixes) : ''}
-One concept entry per objective, 1-2 practice items each, a boss with 2-3 rounds. "bars" are for a visual reframe: use them when the concept has quantities, otherwise return an empty list and put the reframe in "explain".
+One concept entry per objective, 1-2 practice items each, a boss with 2 multiple-choice rounds, then the explain_round with exactly 3 points (one per concept; if there are fewer concepts, split the main one into distinct learnings). "bars" are for a visual reframe: use them when the concept has quantities, otherwise return an empty list and put the reframe in "explain".
 Return JSON only in this shape:
 ${LESSON_SCHEMA}`;
   return ask('Writing the lesson', { system, user, maxTokens: 16000, usageStep: fixes ? 'Writing the lesson (fix round)' : 'Writing the lesson' });
@@ -340,6 +348,21 @@ Return JSON only: {"pass": true, "blocking_failures": [{"card": "", "check": 0, 
   return ask('Checking the lesson', { system, user: user + '\nKeep each claim and fix under 25 words. If everything passes, return empty lists.', maxTokens: 10000, webSearch: 3, onLog, usageStep: recheck ? 'Checking the lesson (fix round)' : 'Checking the lesson' });
 }
 
+// Explain-it boss round: grade a written or spoken answer against the 3 core learnings.
+export async function gradeExplanation({ node, round, answer, lecture }) {
+  if (settings.demoMode) return mock.grade(round, answer);
+  const system = await rules('00-core', 'feedback');
+  const user = `Lesson: "${node.title}" (${node.code}). The student answered an open boss question in their own words${/\n|um\b|uh\b/i.test(answer) ? ' (it may be transcribed speech: ignore filler words and transcription slips)' : ''}.
+Question: ${round.prompt}
+The 3 core learnings to look for: ${JSON.stringify(round.points)}
+Locked course facts: ${JSON.stringify((lecture?.locked_facts || []).map((f) => f.text))}
+Student's answer: """${answer.slice(0, 4000)}"""
+Judge each learning on its own: covered if the answer states the idea correctly in any words, even briefly. Not covered if it is missing, wrong, or only named without being explained.
+Return JSON only:
+{"points": [{"id": "k1", "covered": true, "praise": "if covered: what they got right, specific to their own words (1 sentence). Else empty", "missing": "if not covered: what the answer does not yet say, named plainly in 1 sentence. Else empty"}],
+ "summary": "one warm sentence on the answer as a whole"}`;
+  return ask('Grading your answer', { system, user, model: settings.fastModel, maxTokens: 2000, usageStep: 'Grading explain-it answers' });
+}
 export async function swapTeachCard({ node, lecture, interestPath, recent, onLog }) {
   const angle = await chooseAngle({ node, lecture, interests: [], recent, forceInterest: interestPath, onLog });
   if (settings.demoMode) return { angle, card: mock.swapCard(interestPath) };
@@ -348,7 +371,7 @@ export async function swapTeachCard({ node, lecture, interestPath, recent, onLog
 Concept and locked facts: ${JSON.stringify({ objective: lecture.objectives[0], facts: lecture.locked_facts.filter((f) => f.concept === lecture.objectives[0]?.id) })}
 Angle: ${JSON.stringify({ level: angle.level, entity: angle.entity, lens: angle.lens })}
 Fact sheet: ${JSON.stringify(angle.fact_sheet)}  Avoid: ${JSON.stringify(angle.avoid)}
-Return JSON only: {"lens_tag": "", "heading": "", "body": "", "example": [{"label": "", "detail": "", "value": "", "best": true}], "illustrative_note": ""}`;
+Return JSON only: {"lens_tag": "", "title": "short concept name", "definition": "the locked fact in one plain sentence", "example_label": "", "layout": "compare | parts | steps | single", "example": [{"label": "", "detail": "", "value": "real number or empty", "highlight": false, "highlight_reason": ""}], "illustrative": false, "illustrative_note": "", "why_it_matters": "one new sentence, not a restatement"}`;
   const card = await ask('Interest swap', { system, user, maxTokens: 2000 });
   return { angle, card };
 }

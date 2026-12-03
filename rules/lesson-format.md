@@ -9,15 +9,34 @@ The path is always visible at the top: Hook → Concept 1 → Concept 2 → Conc
    lesson will resolve. End with a question. e.g. "Two looter shooters, two opposite
    business models, both still running years later. How can both be winning?"
 2. Concepts (one node per learning objective, usually 3). Each concept has:
-   - A teach card: the locked fact in plain words (heading), one worked example in the
-     chosen angle, one sentence linking the example back to the concept, the source page
-     tag, the lens tag, and a Listen option.
+   - A teach card (see "Teach cards" below), with the source page tag and a Listen option.
    - 1 to 2 practice items, varying formats across the lesson: multiple choice, pick the
      number, sort or order, spot the mistake, short free text.
 3. Boss (one challenge). Combines 2 or more concepts in one scenario from the same angle.
-   Split into up to 3 rounds; each correct round knocks down the rival's lead.
+   Two multiple-choice rounds, then a final explain-it round: one open question in the
+   same scenario that the student answers in their own words, written or spoken. It is
+   graded on 3 core learnings, one per concept, equal points each. Each learning has a
+   "look for": the idea an answer must state, never exact wording. The question must
+   need all 3 learnings to answer well, without naming them (that would give them away).
 4. Reward. XP, a collectible card named after a key concept, "You can now…" in the
    course's academic terms, and progress toward the next real deadline.
+
+## Teach cards
+Order, top to bottom, each part saying something new:
+- Title: the concept's short name (max 6 words). Never a sentence.
+- Definition: the locked fact in one plain sentence, next to its source page.
+- Example, labelled with where it is set ("In the console business"). Pick the layout
+  that fits the concept instead of forcing every concept into the same tiles:
+  - compare: A vs B where one wins; highlight the winner.
+  - parts: the parts of a framework or list; highlight only the part this example shows.
+  - steps: a sequence, or cause then effect, in order.
+  - single: one fact or figure.
+  Highlight only with a stated reason ("Creates more value", "This example"). A list with
+  no winner has no highlight. A value is a real number or short figure, never a repeat of
+  the label.
+- Why it matters: one sentence with the consequence or takeaway. Never restate the
+  example or the definition.
+- Mark illustrative: true only when this card's example uses made-up numbers.
 
 ## Lesson kinds
 - Class prep: teaches the concepts of one upcoming class session, built on its case or

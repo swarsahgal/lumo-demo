@@ -76,8 +76,9 @@ const LESSON = {
   hook: { setting: "You're in Bungie's strategy meeting.", text: 'Destiny 2 sells paid expansions. Warframe is free to play. Two opposite business models, both still running years later.', question: 'How can both be winning?' },
   concepts: [
     { id: 'c1', name: 'Value created', source_page: 'p. 3', original_text: LECTURE.locked_facts[0].quote,
-      teach: { heading: 'Value created = what players would pay − what it costs the studio', body: 'Same cost to build, but players value the raid version more, so it creates twice the value. That gap is what a studio can turn into price or profit.',
-        example: [{ label: 'Expansion with a new raid', detail: 'Would pay 50 · costs 20', value: '30', best: true }, { label: 'Story-only expansion', detail: 'Would pay 35 · costs 20', value: '15', best: false }] },
+      teach: { title: 'Value created', definition: 'Value created is what players would pay minus what it costs the studio to make.', example_label: 'In Bungie\'s expansion plans', layout: 'compare', illustrative: true,
+        example: [{ label: 'Expansion with a new raid', detail: 'Would pay 50 · costs 20', value: '30', highlight: true, highlight_reason: 'Creates more value' }, { label: 'Story-only expansion', detail: 'Would pay 35 · costs 20', value: '15', highlight: false }],
+        why_it_matters: 'That gap is the pool a studio splits between lower prices for players and profit for itself.' },
       practice: [{ prompt: 'Bungie can fund one project next season. A new raid: players would pay 10 more, it costs 4 to build. A server upgrade: players notice nothing, it saves 3 in running costs. Which creates more value per player?',
         options: ['The new raid', 'The server upgrade, since cutting costs is always safer', 'They create the same value'], answer: 0, why_right: 'The raid adds 10 − 4 = 6 in value; the upgrade adds 3.',
         misconception: 'Treating cost cuts as the only way to add value.',
@@ -86,14 +87,16 @@ const LESSON = {
           { label: 'Server upgrade', segments: [{ label: '+3 value', value: 3, kind: 'value' }, { label: '', value: 7, kind: 'neutral' }] }] },
         worked_example: 'A new mode players would pay 8 more for, costing 5 to build, adds 8 − 5 = 3 in value: the same as a 3 cost saving.' }] },
     { id: 'c2', name: 'Advantage', source_page: 'p. 4', original_text: LECTURE.locked_facts[1].quote,
-      teach: { heading: 'Competitive advantage = creating more value than your rivals', body: 'It is not about the highest price or the lowest cost alone. The studio with the wider gap can outspend or undercut the other.',
-        example: [{ label: 'Studio A', detail: 'Would pay 50 · costs 20', value: '30', best: true }, { label: 'Studio B', detail: 'Would pay 45 · costs 30', value: '15', best: false }] },
+      teach: { title: 'Competitive advantage', definition: 'A studio has a competitive advantage when it creates more value than its rivals.', example_label: 'In two rival studios', layout: 'compare', illustrative: true,
+        example: [{ label: 'Studio A', detail: 'Would pay 50 · costs 20', value: '30', highlight: true, highlight_reason: 'Has the advantage' }, { label: 'Studio B', detail: 'Would pay 45 · costs 30', value: '15', highlight: false }],
+        why_it_matters: 'Not the highest price or the lowest cost alone: the wider gap lets a studio outspend or undercut its rival.' },
       practice: [{ prompt: 'Studio B charges more than Studio A for its expansion. Does that mean Studio B has the advantage?', options: ['Yes, a higher price means an advantage', 'Not necessarily: compare the value each creates', 'Yes, if it sells more copies'], answer: 1, why_right: 'Advantage comes from the size of the value gap, not price alone.',
         misconception: 'Price equals advantage.', reframe: { title: 'Try it from another angle', explain: 'Price is only how a studio captures value. The gap between what players would pay and the cost is what decides who is ahead.', bars: [] },
         worked_example: 'If B charges 45 but costs 40, its gap is 5. A charges 40 with costs of 20: gap 20. A is ahead.' }] },
     { id: 'c3', name: 'Two routes', source_page: 'p. 6', original_text: LECTURE.locked_facts[2].quote,
-      teach: { heading: 'Two routes to a bigger gap: raise what players would pay, or lower your cost', body: 'Warframe and Destiny 2 can both win because there is more than one way to widen the gap.',
-        example: [{ label: 'Raise willingness to pay', detail: 'Better raids, story, polish', value: '↑', best: true }, { label: 'Lower cost', detail: 'Reuse tools and engines', value: '↓', best: true }] },
+      teach: { title: 'Two routes to a bigger gap', definition: 'A studio widens the gap by raising what players would pay or by lowering its cost.', example_label: 'In looter shooters', layout: 'parts', illustrative: false,
+        example: [{ label: 'Raise willingness to pay', detail: 'Better raids, story, polish', value: '', highlight: false }, { label: 'Lower cost', detail: 'Reuse tools and engines', value: '', highlight: false }],
+        why_it_matters: 'That is how Warframe and Destiny 2 can both win with opposite business models.' },
       practice: [{ prompt: 'A studio reuses its engine for a new expansion, cutting build cost from 20 to 12. Which route is that?', options: ['Raising willingness to pay', 'Lowering cost', 'Neither'], answer: 1, why_right: 'Reusing the engine lowers cost; what players would pay is unchanged.',
         misconception: 'Any improvement must raise willingness to pay.', reframe: { title: 'Try it from another angle', explain: 'Ask which side of the gap moved: the top (what players would pay) or the bottom (cost).', bars: [] },
         worked_example: 'Adding a new raid moves the top. Cheaper servers move the bottom.' }] },
@@ -101,11 +104,30 @@ const LESSON = {
   boss: { name: 'The Rival Launch', setup: 'A rival studio launches a free-to-play looter shooter.', rounds: [
     { prompt: 'Players now value your next expansion at 40 instead of 50. It still costs 25 to build. What is your value gap now?', options: ['25', '15', '40', '65'], answer: 1, explain: '40 − 25 = 15.' },
     { prompt: 'Which move gets your gap back to 25?', options: ['Add a raid players value at 10 more', 'Reuse existing tools so it costs 15', 'Either one works', 'Price it below what it costs to build'], answer: 2, explain: 'Both widen the gap by 10: one raises willingness to pay, the other lowers cost.' },
-  ] },
+  ],
+  explain_round: { prompt: 'Your producer says: "The rival is free, so we have to cut our price or we lose." In your own words, explain to the team how you would decide whether Bungie is still ahead, and what you could do about it.',
+    points: [
+      { id: 'k1', concept: 'c1', learning: 'Value created is willingness to pay minus cost', look_for: 'value is what players would pay minus what it costs to make', keys: ['pay', 'cost'] },
+      { id: 'k2', concept: 'c2', learning: 'Advantage means creating more value than rivals', look_for: 'being ahead depends on creating more value than the rival, not on price', keys: ['rival', 'more value', 'than'] },
+      { id: 'k3', concept: 'c3', learning: 'Two routes: raise willingness to pay or lower cost', look_for: 'you can widen the gap by raising what players would pay or by lowering cost', keys: ['raise', 'lower', 'reduce', 'increase'] }],
+    model_answer: 'Price is not what decides it. What matters is the gap between what players would pay for our expansion and what it costs us to build. We are still ahead if our gap is bigger than the rival\'s. To widen it we can make the expansion worth more to players, with a better raid or story, or make it cheaper to build by reusing our tools.' } },
   reward: { card_name: 'The Value Gap', you_can_now: ['Define value created as willingness to pay minus cost', 'Explain competitive advantage as creating more value than rivals', 'Compare raising willingness to pay with lowering cost'] },
 };
 
 export async function lesson() { await wait(1500); return structuredClone(LESSON); }
+
+// Demo grading: a learning counts when the answer uses its key words (the live app asks the model).
+export async function grade(round, answer) {
+  await wait(900);
+  const a = answer.toLowerCase();
+  const points = round.points.map((p) => {
+    const hits = (p.keys || []).filter((k) => a.includes(k)).length;
+    const covered = hits >= Math.min(2, (p.keys || []).length);
+    return { id: p.id, covered, praise: covered ? `You named it: ${p.learning.toLowerCase()}.` : '', missing: covered ? '' : `Your answer doesn't yet explain ${p.learning.charAt(0).toLowerCase() + p.learning.slice(1)}.` };
+  });
+  const n = points.filter((p) => p.covered).length;
+  return { points, summary: n === points.length ? 'A complete explanation. You used all three ideas.' : n ? `A good start: ${n} of ${points.length} core learnings are in there.` : 'Thanks for explaining it. None of the three core learnings came through yet.' };
+}
 
 export function swapCard(path) {
   if (/nba|basketball|sport/i.test(path.join(' '))) {

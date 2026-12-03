@@ -2,7 +2,8 @@
 
 ## XP and levels
 - XP for every practice item attempted, more for correct, a bonus for the boss.
-  Suggested: +10 per item, +20 per boss round, +20 for clearing the path.
+  Suggested: +10 per item, +20 per boss round, +30 for the explain-it round (10 per core
+  learning covered), +20 for clearing the path.
 - XP and levels only go up. Nothing is ever taken away.
 
 ## Collectible cards

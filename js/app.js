@@ -1,12 +1,12 @@
-import { esc, icon, LOGO, setupHeader, toast } from './ui.js?v=202612030146';
-import { parseICS, groupByCourse, daysBetween, fmtDate, classify } from './ics.js?v=202612030146';
-import { extractText, markParts } from './files.js?v=202612030146';
-import * as api from './api.js?v=202612030146';
-import { settings } from './api.js?v=202612030146';
+import { esc, icon, LOGO, setupHeader, toast } from './ui.js?v=202612030205';
+import { parseICS, groupByCourse, daysBetween, fmtDate, classify } from './ics.js?v=202612030205';
+import { extractText, markParts } from './files.js?v=202612030205';
+import * as api from './api.js?v=202612030205';
+import { settings } from './api.js?v=202612030205';
 
 const $app = document.getElementById('app');
 const VERSION = new URL(import.meta.url).searchParams.get('v') || 'dev';
-const XP = { item: 10, retry: 5, boss: 20, clear: 20 };
+const XP = { item: 10, retry: 5, boss: 20, explain: 30, clear: 20 };
 
 // ---------------- State ----------------
 const blank = () => ({
@@ -847,6 +847,7 @@ function buildSequence(lesson) {
     (c.practice || []).forEach((_, pi) => seq.push({ kind: 'practice', ci, pi }));
   });
   (lesson.boss?.rounds || []).forEach((_, ri) => seq.push({ kind: 'boss', ri }));
+  if (lesson.boss?.explain_round?.points?.length) seq.push({ kind: 'explain' });
   return seq;
 }
 function startPlay(resume = false) {
@@ -862,7 +863,7 @@ function startPlay(resume = false) {
 function pathHeader(L, P) {
   const cur = P.seq[P.i] || { kind: 'done' };
   const nodes = [['play', 'Hook']].concat(L.concepts.slice(0, 3).map((c, i) => [['book', 'target', 'tree'][i], c.name || 'Concept ' + (i + 1)])).concat([['trophy', 'Boss'], ['chest', 'Reward']]);
-  const at = cur.kind === 'hook' ? 0 : cur.kind === 'teach' || cur.kind === 'practice' ? 1 + cur.ci : cur.kind === 'boss' ? nodes.length - 2 : nodes.length - 1;
+  const at = cur.kind === 'hook' ? 0 : cur.kind === 'teach' || cur.kind === 'practice' ? 1 + cur.ci : cur.kind === 'boss' || cur.kind === 'explain' ? nodes.length - 2 : nodes.length - 1;
   const html = nodes.map(([ic, lab], i) => {
     const st = i < at ? 'done' : i === at ? 'on' : '';
     const inner = st === 'done' ? icon('check', 15, '#3BE08A', 3) : icon(ic, 15, st === 'on' ? '#fff' : '#5D6B95');
@@ -873,6 +874,32 @@ function pathHeader(L, P) {
     <span class="chip static goldchip">${icon('bolt', 15, '#FFC940')}${P.xp} XP</span>
     <button class="chip" data-act="orig">${icon('eye', 15)}Original wording</button>
     <button class="chip" data-act="flag">${icon('alert', 15, '#FFB547')}Not how it works?</button></header>`;
+}
+// Teach card fields, with fallbacks for lessons built before the title/definition layout.
+const hasNumber = (s) => /\d/.test(String(s || ''));
+function teachFields(t, lensTag) {
+  const ex = (t.example || []).map((x) => ({ ...x, hi: x.highlight ?? false, why: x.highlight_reason || '' }));
+  const old = !t.definition;
+  // Older lessons marked a "best" tile with no reason. Keep it only where it compares numbers.
+  if (old) ex.forEach((x) => { x.hi = !!x.best && ex.filter((y) => hasNumber(y.value)).length >= 2; x.why = x.hi ? 'The stronger option' : ''; });
+  return { title: t.title || '', def: t.definition || t.heading || '', why: t.why_it_matters || t.body || '',
+    label: t.example_label || (lensTag ? `In ${lensTag.split('·')[0].trim()}` : 'Example'),
+    layout: t.layout || (old && ex.filter((y) => hasNumber(y.value)).length >= 2 ? 'compare' : 'parts'), ex,
+    illustrative: t.illustrative ?? (old ? ex.some((x) => hasNumber(x.value)) : false) };
+}
+function exampleBlock(f, compact) {
+  if (!f.ex.length) return '';
+  const badge = (x) => (x.hi && x.why ? `<span class="hibadge">${icon('check', 12, '#3BE08A', 3)}${esc(x.why)}</span>` : '');
+  const value = (x) => (x.value && x.value !== x.label ? `<span class="d exval ${x.hi ? 'hi' : ''}">${esc(x.value)}</span>` : '');
+  let inner;
+  if (f.layout === 'steps') {
+    inner = `<ol class="exsteps">${f.ex.map((x, i) => `<li class="c2 pad-s col ${x.hi ? 'hi' : ''}"><span class="mut" style="font-size:12px;font-weight:700">${i + 1}</span><strong>${esc(x.label)}</strong>${x.detail ? `<span class="mut" style="font-size:13px">${esc(x.detail)}</span>` : ''}${value(x)}${badge(x)}</li>`).join('')}</ol>`;
+  } else if (f.layout === 'parts') {
+    inner = `<ul class="exparts">${f.ex.map((x) => `<li class="${x.hi ? 'hi' : ''}"><strong>${esc(x.label)}</strong>${x.detail ? ` <span class="mut">${esc(x.detail)}</span>` : ''}${value(x)}${badge(x)}</li>`).join('')}</ul>`;
+  } else {
+    inner = `<div class="${f.layout === 'single' || f.ex.length === 1 ? 'col' : 'grid2'}" style="gap:12px">${f.ex.map((x) => `<div class="c2 pad-s col extile ${x.hi ? 'hi' : ''}" style="gap:4px"><strong style="font-size:14px">${esc(x.label)}</strong>${x.detail ? `<span class="mut" style="font-size:13px">${esc(x.detail)}</span>` : ''}${value(x)}${badge(x)}</div>`).join('')}</div>`;
+  }
+  return `<section class="col" style="gap:10px" aria-label="${esc(f.label)}"><span class="tag blue">${esc(f.label)}</span>${inner}${f.illustrative && !compact ? '<p class="src">Illustrative numbers, not real figures.</p>' : ''}</section>`;
 }
 function lessonView() {
   const L = T.pipe.lesson; const P = T.play; const cur = P.seq[P.i];
@@ -885,16 +912,20 @@ function lessonView() {
       <p class="mut" style="font-size:15px">${esc(L.hook.setting || '')}</p><p class="d" style="font-size:26px;line-height:1.3">${esc(L.hook.text)}</p><p class="d" style="font-size:22px;color:#7FA6FF">${esc(L.hook.question)}</p>
       <button class="btn pri" data-act="next" style="align-self:flex-start">Find out ${icon('arrow')}</button></section>`;
   } else if (cur.kind === 'teach') {
-    const c = L.concepts[cur.ci]; const t = c.teach;
-    body = `<section class="card pad col glowcard" style="max-width:820px;margin:0 auto;gap:18px">
-      <div class="row" style="justify-content:space-between"><span class="tag blue">Concept ${cur.ci + 1} of ${L.concepts.length}</span><div class="row">${so}${tag}<span class="chip sm static goldchip">${icon('lock', 13, '#FFC940')}Locked · ${esc(c.source_page || '')}</span></div></div>
-      <h1 style="font-size:28px;line-height:1.25">${esc(t.heading)}</h1>
-      ${t.example?.length ? `<div class="grid2">${t.example.map((x) => `<div class="c2 pad-s col" style="gap:4px;${x.best ? 'border-color:#3BE08A' : ''}"><strong style="font-size:14px">${esc(x.label)}</strong><span class="mut" style="font-size:13px">${esc(x.detail)}</span>${x.value ? `<span class="d" style="font-size:26px;color:${x.best ? '#3BE08A' : '#9AA8CF'}">${esc(x.value)}</span>` : ''}</div>`).join('')}</div>` : ''}
-      <p class="mut" style="font-size:15px">${esc(t.body)}</p>${note}
+    const c = L.concepts[cur.ci]; const f = teachFields(c.teach, L.lens_tag);
+    const title = f.title || c.name || `Concept ${cur.ci + 1}`;
+    body = `<section class="card pad col glowcard" style="max-width:820px;margin:0 auto;gap:20px">
+      <div class="row" style="justify-content:space-between"><span class="tag blue">Concept ${cur.ci + 1} of ${L.concepts.length}</span>${so}</div>
+      <div class="col" style="gap:10px"><h1 style="font-size:30px;line-height:1.2">${esc(title)}</h1>
+        <div class="defn"><p style="font-size:17px;line-height:1.5">${esc(f.def)}</p><span class="chip sm static goldchip" title="Taken from your course material and checked; the example below can't change it">${icon('lock', 13, '#FFC940')}From your notes · ${esc(c.source_page || '')}</span></div></div>
+      ${exampleBlock(f)}
+      ${f.why ? `<div class="col" style="gap:4px"><span class="tag grey">Why it matters</span><p style="font-size:15px">${esc(f.why)}</p></div>` : ''}
       ${P.showOrig ? `<div class="c2 pad-s"><span class="tag grey">Original wording · ${esc(c.source_page || '')}</span><p style="font-size:14px;margin-top:6px">${esc(c.original_text || '(not available)')}</p></div>` : ''}
       <div class="row"><button class="btn sec" data-act="listen">${icon('sound', 17)}Listen</button><button class="btn pri" data-act="next" style="flex:1">Got it ${icon('arrow')}</button></div></section>`;
   } else if (cur.kind === 'practice' || cur.kind === 'boss') {
     body = questionView(L, cur, P);
+  } else if (cur.kind === 'explain') {
+    body = explainView(L, P);
   }
   return `${pathHeader(L, P)}<main class="main narrow" style="max-width:900px">${body}</main>`;
 }
@@ -917,7 +948,7 @@ function questionView(L, cur, P) {
     const bars = (rf.bars || []).filter((b) => b.segments?.length);
     const max = Math.max(1, ...bars.map((b) => b.segments.reduce((s, x) => s + (+x.value || 0), 0)));
     fb = `<section class="reframe col" style="gap:14px;border-radius:16px" aria-live="polite">
-      <div class="row" style="flex-wrap:nowrap"><div class="ibox">${icon('chart', 22, '#7FA6FF')}</div><div><h2>${esc(rf.title || 'Try it from another angle')}</h2><p class="mut" style="font-size:14px">${esc(rf.explain || (c ? c.teach.body : ''))}</p></div></div>
+      <div class="row" style="flex-wrap:nowrap"><div class="ibox">${icon('chart', 22, '#7FA6FF')}</div><div><h2>${esc(rf.title || 'Try it from another angle')}</h2><p class="mut" style="font-size:14px">${esc(rf.explain || (c ? teachFields(c.teach).why : ''))}</p></div></div>
       ${bars.length ? `<div class="card pad col" style="gap:12px">${bars.map((b) => `<div class="row" style="flex-wrap:nowrap"><span style="width:130px;font-size:14px;font-weight:700">${esc(b.label)}</span><div class="vbar">${b.segments.map((s) => `<div style="flex:${+s.value || 0};background:${s.kind === 'value' ? '#2F6BFF' : s.kind === 'cost' ? '#22305C' : 'transparent'};color:${s.kind === 'cost' ? '#9AA8CF' : '#fff'}">${esc(s.label)}</div>`).join('')}<div style="flex:${max - b.segments.reduce((s, x) => s + (+x.value || 0), 0)}"></div></div></div>`).join('')}</div>` : ''}
       ${!isBoss ? `<div class="row"><span class="mut" style="font-size:13px;font-weight:600">Hint ladder</span>
         <button class="chip sm ${P.hint >= 1 ? 'sel' : ''}" data-act="hint" data-h="1">1 · Picture it</button>
@@ -930,7 +961,7 @@ function questionView(L, cur, P) {
   const action = right ? `<button class="btn pri" data-act="next" style="min-width:200px">Continue ${icon('arrow')}</button>`
     : `<button class="btn ${isBoss ? 'gold' : 'pri'}" data-act="check" style="min-width:200px" ${P.sel == null ? 'disabled' : ''}>${isBoss ? icon('bolt') + 'Strike' : P.state === 'wrong' ? 'Pick again' : 'Check'}</button>`;
   return `<section class="card pad col" style="gap:18px">${header}<h1 style="font-size:22px;line-height:1.45">${esc(q.prompt)}</h1>
-    <div class="col" role="group" aria-label="Answers">${opts}</div>${L.illustrative_note ? `<p class="src">${esc(L.illustrative_note)}</p>` : ''}
+    <div class="col" role="group" aria-label="Answers">${opts}</div>${L.illustrative_note && hasNumber(q.prompt) ? `<p class="src">${esc(L.illustrative_note)}</p>` : ''}
     ${fb}<div class="row" style="justify-content:flex-end">${action}</div></section>`;
 }
 function onCheck() {
@@ -942,9 +973,70 @@ function onCheck() {
   } else { P.state = 'wrong'; P.retried = true; P.hint = Math.max(P.hint, 1); P.sel = null; }
   render();
 }
+// ---- Explain-it round: the student explains in their own words (typed or spoken), graded on 3
+// core learnings with equal XP each. Missing learnings are named, never hinted at.
+function explainView(L, P) {
+  const R = L.boss.explain_round; const pts = R.points; const per = Math.round(XP.explain / pts.length);
+  const earned = new Set(P.earned || []); const g = P.grade;
+  const pips = pts.map((p) => `<span class="pip ${earned.has(p.id) ? 'on' : ''}" title="${earned.has(p.id) ? 'Covered' : 'Not covered yet'}"></span>`).join('');
+  const all = earned.size === pts.length;
+  const fb = g ? `<section class="col" style="gap:10px" aria-live="polite">
+      ${g.summary ? `<p style="font-size:15px">${esc(g.summary)}</p>` : ''}
+      ${pts.map((p) => { const r = (g.points || []).find((x) => x.id === p.id) || {}; const ok = earned.has(p.id);
+        return ok ? `<div class="c2 pad-s row" style="flex-wrap:nowrap;border-color:#3BE08A;align-items:flex-start">${icon('check', 18, '#3BE08A', 3)}<div class="col" style="gap:2px"><strong class="ok" style="font-size:14px">${esc(p.learning)} · +${per} XP</strong>${r.praise ? `<span style="font-size:14px">${esc(r.praise)}</span>` : ''}</div></div>`
+          : `<div class="c2 pad-s row" style="flex-wrap:nowrap;align-items:flex-start">${icon('target', 18, '#7FA6FF')}<div class="col" style="gap:2px"><strong style="font-size:14px">Not covered yet</strong><span class="mut" style="font-size:14px">${esc(r.missing || 'Your answer does not cover this core learning yet.')}</span></div></div>`; }).join('')}
+      ${all && R.model_answer ? `<details class="c2 pad-s"><summary style="font-weight:700;font-size:14px">Compare with a strong answer</summary><p class="mut" style="font-size:14px;margin-top:6px">${esc(R.model_answer)}</p></details>` : ''}
+    </section>` : '';
+  const actions = g
+    ? `${all ? '' : `<button class="btn sec" data-act="explainRevise">Revise my answer</button>`}<button class="btn ${all ? 'pri' : 'sec'}" data-act="next" style="min-width:200px">${all ? 'Continue' : 'Move on'} ${icon('arrow')}</button>`
+    : `<button class="btn sec" data-act="explainSpeak" aria-pressed="${!!P.listening}">${icon('sound', 17)}${P.listening ? 'Stop speaking' : 'Say it'}</button><button class="btn gold" data-act="explainSubmit" style="min-width:200px" ${P.grading ? 'disabled' : ''}>${P.grading ? '<span class="spin"></span>Reading your answer' : icon('bolt') + 'Submit answer'}</button>`;
+  return `<section class="card pad col" style="gap:18px">
+    <div class="row" style="justify-content:space-between"><span class="tag">Boss · ${esc(L.boss.name)} · final round: explain it</span><div class="row" aria-label="${earned.size} of ${pts.length} core learnings covered">${pips}</div></div>
+    <h1 style="font-size:22px;line-height:1.45">${esc(R.prompt)}</h1>
+    <p class="mut" style="font-size:14px">No options this time. Explain it in your own words, typed or spoken. Your answer is checked for ${pts.length} core learnings from this lesson, ${per} XP each.${P.tries ? ' Points you already earned stay earned.' : ''}</p>
+    <label class="sr" for="explainText">Your answer</label>
+    <textarea id="explainText" class="field" style="min-height:150px;font-size:16px;line-height:1.5" placeholder="Explain your thinking…" ${g ? 'readonly' : ''}>${esc(P.text || '')}</textarea>
+    ${fb}<div class="row" style="justify-content:flex-end">${actions}</div></section>`;
+}
+async function submitExplanation() {
+  const P = T.play; const L = T.pipe.lesson; const R = L.boss.explain_round;
+  stopDictation();
+  P.text = (document.getElementById('explainText')?.value || P.text || '').trim();
+  if (P.text.split(/\s+/).length < 5) return toast('Write or say a few sentences first.');
+  P.grading = true; render();
+  try {
+    const g = await api.gradeExplanation({ node: currentNode(), round: R, answer: P.text, lecture: T.pipe.lecture });
+    const per = Math.round(XP.explain / R.points.length);
+    const earned = new Set(P.earned || []);
+    for (const r of g.points || []) if (r.covered && R.points.some((p) => p.id === r.id) && !earned.has(r.id)) { earned.add(r.id); P.xp += per; }
+    P.earned = [...earned]; P.grade = g; P.tries = (P.tries || 0) + 1;
+    T.pipe.play = { i: P.i, xp: P.xp }; save();
+  } catch (e) { toast(e.message); }
+  P.grading = false; render();
+}
+let recog = null;
+function stopDictation() { if (recog) { try { recog.stop(); } catch {} recog = null; } if (T.play) T.play.listening = false; }
+function toggleDictation() {
+  const P = T.play;
+  if (P.listening) { stopDictation(); return render(); }
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) return toast("Speaking isn't supported in this browser. Type your answer instead.");
+  P.text = document.getElementById('explainText')?.value || P.text || '';
+  const base = P.text ? P.text.replace(/\s*$/, ' ') : '';
+  recog = new SR(); recog.continuous = true; recog.interimResults = true; recog.lang = navigator.language || 'en-US';
+  recog.onresult = (ev) => {
+    let said = ''; for (let i = 0; i < ev.results.length; i++) said += ev.results[i][0].transcript;
+    P.text = base + said.trim();
+    const el = document.getElementById('explainText'); if (el) el.value = P.text;
+  };
+  recog.onerror = (ev) => { toast(ev.error === 'not-allowed' ? 'Microphone access was blocked. Type your answer instead.' : "Couldn't hear that. Try again or type it."); stopDictation(); render(); };
+  recog.onend = () => { if (P.listening) { P.listening = false; recog = null; render(); } };
+  try { recog.start(); P.listening = true; } catch { recog = null; }
+  render();
+}
 function onNext() {
   const P = T.play;
-  P.i++; P.sel = null; P.state = 'ask'; P.hint = 0; P.retried = false; P.showOrig = false;
+  stopDictation(); P.i++; P.sel = null; P.state = 'ask'; P.hint = 0; P.retried = false; P.showOrig = false; P.text = ''; P.grade = null; P.earned = []; P.tries = 0;
   if (P.i >= P.seq.length) return finishLesson();
   T.pipe.play = { i: P.i, xp: P.xp }; save();
   render(); window.scrollTo(0, 0);
@@ -984,17 +1076,18 @@ function swapView() {
   const L = T.pipe?.lesson; if (!L) return '<main class="main"><p>Finish a lesson first.</p></main>';
   const c = L.concepts[0]; const s = T.swap || {};
   const others = otherInterests();
-  const card = (title, tagc, heading, ex, body, glow) => `<section class="card pad col ${glow ? 'glowcard' : ''}" style="gap:12px"><span class="tag ${tagc}">${esc(title)}</span><strong style="font-size:16px">${esc(heading)}</strong>
-    ${(ex || []).map((x) => `<div class="c2 pad-s" style="font-size:13px"><strong>${esc(x.label)}</strong> <span class="mut">${esc(x.detail)}</span> ${x.value ? `<strong style="color:${x.best ? '#3BE08A' : '#9AA8CF'}">${esc(x.value)}</strong>` : ''}</div>`).join('')}<p class="mut" style="font-size:14px">${esc(body)}</p></section>`;
+  const card = (title, tagc, t, lensTag, glow) => { const f = teachFields(t, lensTag);
+    return `<section class="card pad col ${glow ? 'glowcard' : ''}" style="gap:12px"><span class="tag ${tagc}">${esc(title)}</span><strong style="font-size:16px">${esc(f.def)}</strong>
+    ${exampleBlock(f, true)}${f.why ? `<p class="mut" style="font-size:14px">${esc(f.why)}</p>` : ''}</section>`; };
   return `<main class="main">
     <div class="row" style="justify-content:space-between;align-items:flex-end"><div class="col"><span class="tag">Same concept, different world</span><h1>${esc(c.name || 'Concept 1')}, three ways</h1></div>
     <form class="row" data-form="swap" style="flex-wrap:nowrap">${others.map((p, i) => `<button type="button" class="chip" data-act="swapTo" data-i="${i}">${esc(p[p.length - 1])}</button>`).join('')}
       <label class="sr" for="swapin">Any interest</label><input id="swapin" class="field" style="min-height:38px;width:180px" placeholder="Any world…"><button class="btn sec sm">Swap</button></form></div>
     <div class="grid3">
-      ${card('Original · ' + (c.source_page || ''), 'grey', T.pipe.lecture.locked_facts.find((f) => f.concept === c.id)?.text || c.teach.heading, [], c.original_text || '')}
-      ${card(L.lens_tag, 'blue', c.teach.heading, c.teach.example, c.teach.body)}
+      ${card('Original · ' + (c.source_page || ''), 'grey', { definition: T.pipe.lecture.locked_facts.find((f) => f.concept === c.id)?.text || teachFields(c.teach).def, example: [], why_it_matters: c.original_text || '' })}
+      ${card(L.lens_tag, 'blue', c.teach, L.lens_tag)}
       ${s.loading ? `<section class="card pad col" style="align-items:center;justify-content:center"><span class="spin"></span><span class="mut">${esc(s.log || 'Researching…')}</span></section>`
-        : s.card ? card(s.card.lens_tag + ' · new', '', s.card.heading, s.card.example, s.card.body, true)
+        : s.card ? card(s.card.lens_tag + ' · new', '', s.card, s.card.lens_tag, true)
         : `<section class="card pad col" style="justify-content:center"><p class="mut">Pick another interest to rebuild this card in that world, with the same locked facts.</p></section>`}
     </div>
     ${s.error ? `<div class="note">${icon('alert', 18, '#FFB547')}${esc(s.error)}</div>` : ''}
@@ -1175,13 +1268,17 @@ $app.addEventListener('click', async (e) => {
   if (a === 'next') return onNext();
   if (a === 'choose') { T.play.sel = +d.i; if (T.play.state === 'wrong') T.play.state = 'retry'; return render(); }
   if (a === 'check') return onCheck();
+  if (a === 'explainSubmit') return submitExplanation();
+  if (a === 'explainSpeak') return toggleDictation();
+  if (a === 'explainRevise') { T.play.grade = null; render(); document.getElementById('explainText')?.focus(); return; }
   if (a === 'hint') { T.play.hint = Math.max(T.play.hint, +d.h); return render(); }
   if (a === 'orig') { T.play.showOrig = !T.play.showOrig; const cur = T.play.seq[T.play.i]; if (cur.kind !== 'teach') toast('Original wording shows on teach cards.'); return render(); }
   if (a === 'flag') { S.flags.push({ at: new Date().toISOString(), node: T.nodeId, angle: T.pipe?.angle?.level, step: T.play?.i }); save(); return toast('Thanks. Lumo will re-check the facts on this card.'); }
-  if (a === 'listen') { const c = T.pipe.lesson.concepts[T.play.seq[T.play.i].ci]; try { speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance(`${c.teach.heading}. ${c.teach.body}`)); } catch { toast('Listening is not supported in this browser.'); } return; }
-  if (a === 'leave') { if (confirm('Leave the lesson? Your place in the semester is saved.')) go('tree'); return; }
+  if (a === 'listen') { const c = T.pipe.lesson.concepts[T.play.seq[T.play.i].ci]; const f = teachFields(c.teach); try { speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance([f.title, f.def, f.why].filter(Boolean).join('. '))); } catch { toast('Listening is not supported in this browser.'); } return; }
+  if (a === 'leave') { if (confirm('Leave the lesson? Your place in the semester is saved.')) { stopDictation(); go('tree'); } return; }
   if (a === 'swapTo') return runSwap(otherInterests()[+d.i]);
 });
+$app.addEventListener('input', (e) => { if (e.target.id === 'explainText' && T.play) T.play.text = e.target.value; });
 $app.addEventListener('change', (e) => {
   const el = e.target; if (!el.dataset.in) return;
   if (el.dataset.in === 'ctitle') { (S.courseTitles ||= {})[el.dataset.code] = el.value.trim(); save(); return; }

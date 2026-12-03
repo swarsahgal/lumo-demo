@@ -14,6 +14,16 @@
 - Keep the same angle and entity so the student stays in their world.
 - Let them try again. Award XP for the retry too.
 
+## Explain-it answers (the final boss round)
+- Grade each of the 3 core learnings on its own: covered if the answer states the idea
+  correctly in any words. Equal points per learning (e.g. 30 XP = 10 each).
+- For each covered learning, praise what the student got right, specifically, in terms of
+  their own words.
+- For each missing learning, say plainly what the answer does not yet cover. No hints:
+  no leading questions, no clues, no worked examples, no rewording of the answer.
+- No hint ladder in this round. The student can revise and resubmit; points already
+  earned stay earned. Never mark the answer wrong or take points away.
+
 ## Hint ladder (always available, never penalised)
 1. Picture it: a visual of the key relationship.
 2. Worked example: a similar item solved step by step.
