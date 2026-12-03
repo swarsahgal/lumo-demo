@@ -1,6 +1,6 @@
 // Claude API client and the Lumo lesson pipeline.
 // Calls go straight from the browser with the student's own key (demo only).
-import * as mock from './mock.js?v=202612030059';
+import * as mock from './mock.js?v=202612030143';
 
 const API = 'https://api.anthropic.com/v1/messages';
 const ruleCache = {};
@@ -74,6 +74,7 @@ async function callClaude({ system, user, model, maxTokens = 4096, webSearch = 0
   let messages = [{ role: 'user', content: user }];
   const allContent = [];
   const useModel = model || settings.model;
+  let stopReason = '';
   for (let turn = 0; turn < 4; turn++) {
     const res = await fetch(API, {
       method: 'POST',
@@ -96,8 +97,10 @@ async function callClaude({ system, user, model, maxTokens = 4096, webSearch = 0
       allContent.push(b);
       if (b.type === 'server_tool_use' && b.name === 'web_search' && onLog) onLog(`Searching: ${b.input?.query || ''}`);
     }
+    stopReason = data.stop_reason;
     if (data.stop_reason === 'pause_turn') {
-      messages = [{ role: 'user', content: user }, { role: 'assistant', content: data.content }];
+      // The server paused a long search turn: send back everything so far and let it continue.
+      messages = [{ role: 'user', content: user }, { role: 'assistant', content: [...allContent] }];
       continue;
     }
     break;
@@ -107,23 +110,66 @@ async function callClaude({ system, user, model, maxTokens = 4096, webSearch = 0
   for (const b of allContent) {
     if (b.type === 'text' && b.citations) for (const c of b.citations) if (c.url) citations.push({ url: c.url, title: c.title });
   }
-  return { text, citations };
+  return { text, citations, stopReason };
 }
 
+// Escape what models commonly leave raw inside strings: line breaks, tabs, and quotes inside
+// quoted text ("he said "hi""). A quote counts as closing only if : , } ] or the end follows.
+function sanitizeJSON(raw) {
+  let out = '', inStr = false, esc = false;
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i];
+    if (!inStr) { if (ch === '"') inStr = true; out += ch; continue; }
+    if (esc) { out += ch; esc = false; continue; }
+    if (ch === '\\') { out += ch; esc = true; continue; }
+    if (ch === '"') {
+      const next = raw.slice(i + 1).match(/^\s*(\S)/)?.[1];
+      if (next && !',}]:'.includes(next)) { out += '\\"'; continue; }
+      inStr = false; out += ch; continue;
+    }
+    out += ch === '\n' ? '\\n' : ch === '\t' ? '\\t' : ch === '\r' ? '' : ch;
+  }
+  return out;
+}
+// Close whatever a cut-off reply left open: the string, then each { and [.
+function closeJSON(s) {
+  const stack = []; let inStr = false, esc = false;
+  for (const ch of s) {
+    if (inStr) { if (esc) esc = false; else if (ch === '\\') esc = true; else if (ch === '"') inStr = false; continue; }
+    if (ch === '"') inStr = true; else if (ch === '{') stack.push('}'); else if (ch === '[') stack.push(']'); else if (ch === '}' || ch === ']') stack.pop();
+  }
+  let out = s + (inStr ? '"' : '');
+  out = out.replace(/[,:]\s*$/, '');
+  return (out + stack.reverse().join('')).replace(/,\s*([}\]])/g, '$1');
+}
 export function parseJSON(text) {
-  const fence = text.match(/```(?:json)?\s*([\s\S]*?)```/);
-  let s = fence ? fence[1] : text;
-  const a = s.indexOf('{'); const b = s.lastIndexOf('}');
-  if (a < 0 || b < 0) throw new Error('The agent did not return JSON. Try again.');
-  const raw = s.slice(a, b + 1);
-  try { return JSON.parse(raw); }
-  catch { return JSON.parse(raw.replace(/[\u201C\u201D]/g, '"').replace(/,\s*([}\]])/g, '$1')); }
+  const fence = text.match(/```(?:json)?\s*([\s\S]*?)(```|$)/);
+  const s = (fence ? fence[1] : text).replace(/[\u201C\u201D]/g, '"');
+  const a = s.indexOf('{');
+  if (a < 0) throw new Error('The agent did not return JSON. Try again.');
+  const b = s.lastIndexOf('}');
+  if (b > a) { try { return JSON.parse(s.slice(a, b + 1)); } catch {} }
+  // Repair, then if it was cut off, drop the unfinished last item and close the rest.
+  let cut = sanitizeJSON(s.slice(a).replace(/\s+$/, ''));
+  for (let k = 0; k < 60 && cut.length > 1; k++) {
+    try { return JSON.parse(closeJSON(cut)); } catch {}
+    const i = Math.max(cut.lastIndexOf(','), cut.lastIndexOf('['), cut.lastIndexOf('{'));
+    if (i <= 0) break;
+    cut = cut.slice(0, cut[i] === ',' ? i : i + 1);
+  }
+  throw new Error('The agent did not return valid JSON.');
 }
 
 const JSON_ONLY = '\n\nReply with ONLY the JSON object. No prose before or after it, no markdown headings.';
 
-// Ask for JSON; if the reply isn't valid JSON, retry once with a stricter instruction,
-// then once more on the main model if a faster model was used.
+// Ask for JSON. If the reply can't be parsed even after local repair, have the fast model
+// fix the JSON (cheap, no searches) before trying again. Calls that searched the web are
+// never re-run just to fix formatting.
+async function repairWithFastModel(step, text) {
+  const { text: fixed } = await callClaude({ system: 'You repair malformed JSON. Return only the corrected JSON object with the same content. Do not add, drop or change any information. If the JSON was cut off, close it after the last complete item.',
+    user: text.slice(0, 80000), model: settings.fastModel, maxTokens: 16000, step: 'JSON repair' });
+  return parseJSON(fixed);
+}
 async function ask(step, opts) {
   opts = { step: opts.usageStep || step, ...opts };
   const attempts = [
@@ -131,19 +177,21 @@ async function ask(step, opts) {
     { ...opts, user: opts.user + JSON_ONLY + '\nYour previous reply could not be parsed as JSON. Start your reply with { and end it with }.', maxTokens: Math.max(opts.maxTokens || 0, 1500) },
   ];
   if (opts.model && opts.model !== settings.model) attempts.push({ ...attempts[1], model: settings.model });
-  let lastText = '';
+  let lastText = '', why = '';
   for (const a of attempts) {
-    const { text, citations } = await callClaude(a);
+    const { text, citations, stopReason } = await callClaude(a);
     lastText = text;
-    try {
-      const json = parseJSON(text);
-      if (citations.length && !json._citations) json._citations = citations;
-      return json;
-    } catch {
-      console.warn(`[Lumo] ${step}: reply was not JSON, retrying. Reply was:`, text);
+    const keep = (json) => { if (citations.length && !json._citations) json._citations = citations; return json; };
+    try { return keep(parseJSON(text)); } catch {}
+    why = stopReason === 'max_tokens' ? 'the reply was cut off at its length limit' : 'the reply was not valid JSON';
+    console.warn(`[Lumo] ${step}: ${why}. Reply was:`, text);
+    if (text.includes('{')) {
+      opts.onLog?.(`${step}: ${why}; repairing it`);
+      try { return keep(await repairWithFastModel(step, text)); } catch (e) { console.warn(`[Lumo] ${step}: repair failed`, e); }
     }
+    if (opts.webSearch) break; // don't repeat the searches just to fix formatting
   }
-  throw new Error(`${step}: the agent's reply wasn't in the expected format${lastText ? ` ("${lastText.slice(0, 80).replace(/\s+/g, ' ')}…")` : ''}. Try again.`);
+  throw new Error(`${step}: ${why || "the agent's reply wasn't in the expected format"}${lastText ? ` ("${lastText.slice(0, 80).replace(/\s+/g, ' ')}…")` : ''}. Try again.`);
 }
 
 // ---------- Interest drill-down ----------
@@ -226,7 +274,9 @@ Return JSON only:
  "candidates": [{"level": "", "entity": "", "lens": "", "fit": 0, "grounding": 0, "specificity": 0, "variety": 0, "kept": true, "note": ""}],
  "fact_sheet": [{"id": "w1", "entity": "", "lens": "", "text": "one sentence the source supports", "source_url": "", "source_title": "", "source_date": "", "quote": ""}],
  "avoid": ["plausible things that are NOT true in this world"]}`;
-  return ask('Choosing the angle', { system, user, maxTokens: 6000, webSearch: 8, onLog });
+  const angle = await ask('Choosing the angle', { system, user, maxTokens: 16000, webSearch: 8, onLog });
+  if (!angle.level && !angle.entity) throw new Error('Choosing the angle: the reply had no angle in it. Try again.');
+  return angle;
 }
 
 const LESSON_SCHEMA = `{
@@ -256,7 +306,7 @@ ${fixes ? 'The checker failed these items; fix them and keep everything else: ' 
 One concept entry per objective, 1-2 practice items each, a boss with 2-3 rounds. "bars" are for a visual reframe: use them when the concept has quantities, otherwise return an empty list and put the reframe in "explain".
 Return JSON only in this shape:
 ${LESSON_SCHEMA}`;
-  return ask('Writing the lesson', { system, user, maxTokens: 12000, usageStep: fixes ? 'Writing the lesson (fix round)' : 'Writing the lesson' });
+  return ask('Writing the lesson', { system, user, maxTokens: 16000, usageStep: fixes ? 'Writing the lesson (fix round)' : 'Writing the lesson' });
 }
 
 export async function verifyLesson({ lecture, angle, lesson, material, onLog, recheck }) {
@@ -269,7 +319,7 @@ Fact sheet: ${JSON.stringify(angle.fact_sheet)}
 Avoid list: ${JSON.stringify(angle.avoid)}
 Lesson to check: ${JSON.stringify(lesson)}
 Return JSON only: {"pass": true, "blocking_failures": [{"card": "", "check": 0, "claim": "", "fix": ""}], "warnings": [{"card": "", "note": ""}]}`;
-  return ask('Checking the lesson', { system, user: user + '\nKeep each claim and fix under 25 words. If everything passes, return empty lists.', maxTokens: 6000, webSearch: 3, onLog, usageStep: recheck ? 'Checking the lesson (fix round)' : 'Checking the lesson' });
+  return ask('Checking the lesson', { system, user: user + '\nKeep each claim and fix under 25 words. If everything passes, return empty lists.', maxTokens: 10000, webSearch: 3, onLog, usageStep: recheck ? 'Checking the lesson (fix round)' : 'Checking the lesson' });
 }
 
 export async function swapTeachCard({ node, lecture, interestPath, recent, onLog }) {
