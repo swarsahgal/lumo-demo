@@ -1,6 +1,6 @@
 // Demo mode: canned agent output so the demo runs with no key or network (stage backup).
 // The pre-built lesson is TECHIE 5310 Strategy (1) through Destiny 2 · the business.
-import { premade, reviewLesson, LIBRARY } from './demo-data.js?v=202612031035';
+import { premade, reviewLesson, LIBRARY } from './demo-data.js?v=202612031130';
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // NBAY 5975 (Advanced Strategic Analysis) has a pre-made gaming lesson for every session, and

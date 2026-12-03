@@ -1,18 +1,25 @@
-import { esc, icon, LOGO, setupHeader, toast } from './ui.js?v=202612031035';
-import { parseICS, groupByCourse, daysBetween, fmtDate, classify } from './ics.js?v=202612031035';
-import { extractText, markParts, ACCEPT } from './files.js?v=202612031035';
-import * as api from './api.js?v=202612031035';
-import { settings } from './api.js?v=202612031035';
-import { track, demoLink, invite } from './track.js?v=202612031035';
-import { DEMO_CODE, DEMO_TITLE, DEMO_TODAY, DEMO_META, DEMO_SYLLABUS, DEMO_FILES, DEMO_SYLLABI } from './demo-data.js?v=202612031035';
+import { esc, icon, LOGO, setupHeader, toast } from './ui.js?v=202612031130';
+import { parseICS, groupByCourse, daysBetween, fmtDate, classify } from './ics.js?v=202612031130';
+import { extractText, markParts, ACCEPT } from './files.js?v=202612031130';
+import * as api from './api.js?v=202612031130';
+import { settings } from './api.js?v=202612031130';
+import { track, demoLink, invite } from './track.js?v=202612031130';
+import { DEMO_CODE, DEMO_TITLE, DEMO_TODAY, DEMO_META, DEMO_SYLLABUS, DEMO_FILES, DEMO_SYLLABI } from './demo-data.js?v=202612031130';
 
 const $app = document.getElementById('app');
 const VERSION = new URL(import.meta.url).searchParams.get('v') || 'dev';
 const XP = { item: 10, retry: 5, boss: 20, explain: 30, clear: 20 };
 
 // ---------------- State ----------------
+// "Today" for planning: the date set in Settings (kept across resets), else the real date.
+// Demo mode keeps its own fixed date in S.today.
+function savedToday() {
+  const v = localStorage.getItem('lumo.today');
+  if (/^\d{4}-\d{2}-\d{2}$/.test(v || '')) return v;
+  const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
 const blank = () => ({
-  view: 'landing', today: '2026-08-19', syllabi: {}, icsText: '', icsName: '', sampleCourses: null,
+  view: 'landing', today: savedToday(), syllabi: {}, icsText: '', icsName: '', sampleCourses: null,
   courses: [], manual: [], minutes: 20, materials: {}, interests: [], tone: 'Hype', formats: ['Read', 'Hands-on'],
   courseTitles: {}, lessons: {}, xp: 0, cleared: {}, cards: [], recentAngles: [], flags: [], selectedCourse: null, selectedNode: null,
 });
@@ -31,10 +38,14 @@ function save() {
   catch { toast('Browser storage is full: progress will reset on reload. Remove some large files.'); }
 }
 function go(view, extra = {}) { if (view !== S.view) track('view', { view, node: S.activeNode || '' }); Object.assign(S, extra, { view }); save(); render(); window.scrollTo(0, 0); }
-const today = () => { const [y, m, d] = S.today.split('-').map(Number); return new Date(y, m - 1, d, 9, 0); };
+const today = () => { const [y, m, d] = (S.demo ? S.today : localStorage.getItem('lumo.today') || S.today).split('-').map(Number); return new Date(y, m - 1, d, 9, 0); };
 const events = () => (S.icsText ? parseICS(S.icsText) : []);
 function courseList() {
-  const groups = groupByCourse(events().filter((e) => e.date.getFullYear() >= today().getFullYear() - 0));
+  // Canvas feeds hold years of history: keep the courses with items within about a semester of
+  // "today" (Settings), so a past semester works by setting the date inside it.
+  const t = today(), lo = addDays(t, -150), hi = addDays(t, 240);
+  const groups = groupByCourse(events().filter((e) => e.date >= addDays(lo, -90) && e.date <= addDays(hi, 60)))
+    .filter((g) => g.events.some((e) => e.date >= lo && e.date <= hi));
   // Classes added by hand on the calendar step have no Canvas items: their syllabus dates them.
   for (const code of S.manual || []) if (!groups.some((g) => sameCourse(g.code, code))) groups.push({ code, events: [], manual: true });
   return groups.map((g) => {
@@ -1398,10 +1409,12 @@ async function runSemester() {
       try {
         const sig = sigOf(S.syllabi[c.code]);
         const prev = S.courses.find((x) => x.code === c.code);
-        if (prev && prev.sig === sig && prev.v === SYLLABUS_V) { log(`${c.code}: already read (${prev.title || 'no title'}), no new credits used`); ok++; p.nSyl = `${ok} of ${withSyl.length}`; continue; }
+        // A course with no calendar takes its year from "today", so a new year means a new read.
+        const yr = c.events.length ? '' : isoDay(today()).slice(0, 4);
+        if (prev && prev.sig === sig && prev.v === SYLLABUS_V && (prev.yr ?? yr) === yr) { log(`${c.code}: already read (${prev.title || 'no title'}), no new credits used`); ok++; p.nSyl = `${ok} of ${withSyl.length}`; continue; }
         log(`Reading the ${c.code} syllabus`);
         const r = await api.readSyllabus(c.code, S.syllabi[c.code], calendarRange(c));
-        S.courses = S.courses.filter((x) => x.code !== c.code).concat([{ code: c.code, sig, v: SYLLABUS_V, ...r }]);
+        S.courses = S.courses.filter((x) => x.code !== c.code).concat([{ code: c.code, sig, v: SYLLABUS_V, yr, ...r }]);
         save();
         if (r.title && !(S.courseTitles || {})[c.code]) (S.courseTitles ||= {})[c.code] = r.title;
         log(`  ${c.code}: ${r.title || 'no title found'} · ${(r.topics || []).length} topics · ${(r.assessments || []).length} graded items`);
@@ -1482,7 +1495,8 @@ function settingsModal() {
     <div class="grid2"><div class="col" style="gap:6px"><label class="lbl" for="m1">Main model</label><select id="m1" class="field">${modelOptions(settings.model)}</select></div>
       <div class="col" style="gap:6px"><label class="lbl" for="m2">Fast model</label><select id="m2" class="field">${modelOptions(settings.fastModel)}</select></div></div>
     <p class="mut" style="font-size:13px">Prices are $ per million input / output tokens. Main model: choosing the angle, writing lessons, reading syllabi. Fast model: reading lectures, checking lessons, grading, matching files.</p>
-    <div class="col" style="gap:6px"><label class="lbl" for="td">Demo "today"</label><input id="td" class="field" type="date" value="${esc(S.today)}"></div>
+    <div class="col" style="gap:6px"><label class="lbl" for="td">Today's date${S.demo ? ' (demo)' : ''}</label><input id="td" class="field" type="date" value="${esc(isoDay(today()))}">
+      <p class="mut" style="font-size:13px">${S.demo ? 'The demo semester is planned around this date.' : 'Lumo plans everything around this date. To use a past semester’s calendar, syllabi and files, set a date inside that semester.'}</p></div>
     <label class="row" style="font-weight:600"><input type="checkbox" id="dm" ${settings.demoMode ? 'checked' : ''} style="width:20px;height:20px"> Demo mode (Advanced Strategic Analysis preloaded, pre-built gaming lessons, no API calls)</label>
     <div class="row"><button class="btn pri" data-save>Save</button><button class="btn sec" data-test>Test key</button><span id="tmsg" class="mut" style="font-size:13px"></span></div>
     <hr style="border:0;border-top:1px solid #22305C;width:100%">
@@ -1493,7 +1507,7 @@ function settingsModal() {
     <p class="src">Version ${esc(VERSION)} · Reset clears your semester, syllabi, materials, interests and progress in this browser. Your key stays.</p></section>`;
   document.body.appendChild(bg);
   const q = (s) => bg.querySelector(s);
-  const apply = () => { settings.key = q('#k').value.trim(); settings.model = q('#m1').value.trim(); settings.fastModel = q('#m2').value.trim(); const was = settings.demoMode; settings.demoMode = q('#dm').checked; S.today = q('#td').value || S.today; if (was && !settings.demoMode && S.demo) { leaveDemo(); return; } save(); };
+  const apply = () => { settings.key = q('#k').value.trim(); settings.model = q('#m1').value.trim(); settings.fastModel = q('#m2').value.trim(); const was = settings.demoMode; settings.demoMode = q('#dm').checked; const td = q('#td').value; if (td && td !== isoDay(today())) { if (!S.demo) localStorage.setItem('lumo.today', td); S.today = td; T.semester = null; } if (was && !settings.demoMode && S.demo) { leaveDemo(); return; } save(); };
   q('[data-close]').onclick = () => bg.remove();
   q('[data-save]').onclick = () => { apply(); bg.remove(); render(); toast('Saved'); };
   q('[data-test]').onclick = async () => { apply(); q('#tmsg').textContent = 'Testing…'; try { await api.testKey(); q('#tmsg').textContent = 'Key works.'; } catch (e) { q('#tmsg').textContent = e.message; } };
