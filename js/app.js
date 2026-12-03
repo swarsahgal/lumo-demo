@@ -1,8 +1,8 @@
-import { esc, icon, LOGO, setupHeader, toast } from './ui.js?v=202612022250';
-import { parseICS, groupByCourse, daysBetween, fmtDate } from './ics.js?v=202612022250';
-import { extractText } from './files.js?v=202612022250';
-import * as api from './api.js?v=202612022250';
-import { settings } from './api.js?v=202612022250';
+import { esc, icon, LOGO, setupHeader, toast } from './ui.js?v=202612022252';
+import { parseICS, groupByCourse, daysBetween, fmtDate } from './ics.js?v=202612022252';
+import { extractText } from './files.js?v=202612022252';
+import * as api from './api.js?v=202612022252';
+import { settings } from './api.js?v=202612022252';
 
 const $app = document.getElementById('app');
 const VERSION = new URL(import.meta.url).searchParams.get('v') || 'dev';

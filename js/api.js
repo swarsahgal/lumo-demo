@@ -1,6 +1,6 @@
 // Claude API client and the Lumo lesson pipeline.
 // Calls go straight from the browser with the student's own key (demo only).
-import * as mock from './mock.js?v=202612022250';
+import * as mock from './mock.js?v=202612022252';
 
 const API = 'https://api.anthropic.com/v1/messages';
 const ruleCache = {};
@@ -117,6 +117,11 @@ async function callClaude({ system, user, model, maxTokens = 4096, webSearch = 0
 export function parseJSON(text) {
   const fence = text.match(/```(?:json)?\s*([\s\S]*?)```/);
   let s = fence ? fence[1] : text;
+  const ai = s.indexOf('['), oi = s.indexOf('{');
+  if (ai >= 0 && (oi < 0 || ai < oi)) {           // a bare list: wrap it so callers always get an object
+    const raw = s.slice(ai, s.lastIndexOf(']') + 1);
+    try { return { items: JSON.parse(raw) }; } catch { /* fall through to object parsing */ }
+  }
   const a = s.indexOf('{'); const b = s.lastIndexOf('}');
   if (a < 0 || b < 0) throw new Error('The agent did not return JSON. Try again.');
   const raw = s.slice(a, b + 1);
@@ -209,7 +214,16 @@ Return JSON: {"candidates": [{"interest_path": [], "level": "", "entity": "", "l
   const LENSES = ['the business', "how it's made", 'the numbers', 'the people', 'inside it'];
   const flatPath = (pool[0] || []);
   // Fill in anything the plan left out so research always has a clear target.
-  const cands = (plan.candidates || plan.angles || []).slice(0, 2).map((c) => {
+  // Accept whatever shape the plan came back in: a named list, any list of objects, or a single angle.
+  let list = plan.candidates || plan.angles || plan.top_candidates || plan.best || plan.items
+    || Object.values(plan).find((v) => Array.isArray(v) && v.length && typeof v[0] === 'object')
+    || (plan.entity || plan.level ? [plan] : []);
+  if (!Array.isArray(list) || !list.length) {
+    onLog?.(`Planning reply was unclear (${Object.keys(plan).join(', ') || 'empty'}); using your most specific interests`);
+    console.warn('[Lumo] plan reply', plan);
+    list = pool.map((p) => ({ level: p[p.length - 1], entity: p[p.length - 1], interest_path: p }));
+  }
+  const cands = list.slice(0, 2).map((c) => {
     const lens = LENSES.find((l) => String(c.lens || c.lens_name || '').toLowerCase().includes(l.split(' ').pop())) || 'the business';
     const level = c.level || c.interest || flatPath[flatPath.length - 1] || 'your interest';
     const entity = c.entity || c.company || level;
