@@ -1,10 +1,10 @@
-import { esc, icon, LOGO, setupHeader, toast } from './ui.js?v=202612030818';
-import { parseICS, groupByCourse, daysBetween, fmtDate, classify } from './ics.js?v=202612030818';
-import { extractText, markParts } from './files.js?v=202612030818';
-import * as api from './api.js?v=202612030818';
-import { settings } from './api.js?v=202612030818';
-import { track, demoLink, invite } from './track.js?v=202612030818';
-import { DEMO_CODE, DEMO_TITLE, DEMO_TODAY, DEMO_META, DEMO_SYLLABUS, DEMO_FILES, DEMO_SYLLABI } from './demo-data.js?v=202612030818';
+import { esc, icon, LOGO, setupHeader, toast } from './ui.js?v=202612030835';
+import { parseICS, groupByCourse, daysBetween, fmtDate, classify } from './ics.js?v=202612030835';
+import { extractText, markParts } from './files.js?v=202612030835';
+import * as api from './api.js?v=202612030835';
+import { settings } from './api.js?v=202612030835';
+import { track, demoLink, invite } from './track.js?v=202612030835';
+import { DEMO_CODE, DEMO_TITLE, DEMO_TODAY, DEMO_META, DEMO_SYLLABUS, DEMO_FILES, DEMO_SYLLABI } from './demo-data.js?v=202612030835';
 
 const $app = document.getElementById('app');
 const VERSION = new URL(import.meta.url).searchParams.get('v') || 'dev';
