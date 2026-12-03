@@ -1,6 +1,6 @@
 // Claude API client and the Lumo lesson pipeline.
 // Calls go straight from the browser with the student's own key (demo only).
-import * as mock from './mock.js';
+import * as mock from './mock.js?v=202612021923';
 
 const API = 'https://api.anthropic.com/v1/messages';
 const ruleCache = {};
@@ -208,7 +208,7 @@ Fact sheet: ${JSON.stringify(angle.fact_sheet)}
 Avoid list: ${JSON.stringify(angle.avoid)}
 Lesson to check: ${JSON.stringify(lesson)}
 Return JSON only: {"pass": true, "blocking_failures": [{"card": "", "check": 0, "claim": "", "fix": ""}], "warnings": [{"card": "", "note": ""}]}`;
-  return ask('Checking the lesson', { system, user, maxTokens: 3000, webSearch: 3, onLog });
+  return ask('Checking the lesson', { system, user: user + '\nKeep each claim and fix under 25 words. If everything passes, return empty lists.', maxTokens: 6000, webSearch: 3, onLog });
 }
 
 export async function swapTeachCard({ node, lecture, interestPath, recent, onLog }) {

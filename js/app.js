@@ -1,8 +1,8 @@
-import { esc, icon, LOGO, setupHeader, toast } from './ui.js';
-import { parseICS, groupByCourse, daysBetween, fmtDate } from './ics.js';
-import { extractText } from './files.js';
-import * as api from './api.js';
-import { settings } from './api.js';
+import { esc, icon, LOGO, setupHeader, toast } from './ui.js?v=202612021923';
+import { parseICS, groupByCourse, daysBetween, fmtDate } from './ics.js?v=202612021923';
+import { extractText } from './files.js?v=202612021923';
+import * as api from './api.js?v=202612021923';
+import { settings } from './api.js?v=202612021923';
 
 const $app = document.getElementById('app');
 const XP = { item: 10, retry: 5, boss: 20, clear: 20 };
@@ -333,38 +333,57 @@ function plog(msg) {
   const p = T.pipe; p.log.push(msg);
   const el = document.getElementById('log'); if (el) { el.textContent = p.log.join('\n'); el.scrollTop = el.scrollHeight; }
 }
+// Each step keeps its result, so "Try again" resumes from the step that failed.
 async function runPipeline() {
   const p = T.pipe; p.started = true; p.error = null;
   const n = currentNode();
   const mat = p.syllabusOnly ? { text: '' } : materialFor(n.code);
   const set = (k, v) => { p.steps[k] = v; render(); };
   try {
-    set('read', 'run');
-    p.lecture = await api.readLecture({ node: n, material: mat, onLog: plog });
-    p.nRead = `${p.lecture.objectives.length} concepts`; set('read', 'done');
-    set('angle', 'run'); set('research', 'run');
-    p.angle = await api.chooseAngle({ node: n, lecture: p.lecture, interests: S.interests, recent: S.recentAngles.slice(-3), onLog: plog });
-    p.nAngle = `${p.angle.level} · ${p.angle.lens}`; p.nResearch = `${(p.angle.fact_sheet || []).length} sourced facts`;
-    p.steps.angle = 'done'; set('research', 'done');
-    set('write', 'run');
-    p.lesson = await api.generateLesson({ node: n, lecture: p.lecture, angle: p.angle, tone: S.tone, onLog: plog });
-    set('write', 'done');
-    set('verify', 'run');
-    let v = await api.verifyLesson({ lecture: p.lecture, angle: p.angle, lesson: p.lesson, material: mat, onLog: plog });
-    if (!v.pass && v.blocking_failures?.length) {
-      plog(`Checker flagged ${v.blocking_failures.length} item(s). Fixing.`);
-      p.lesson = await api.generateLesson({ node: n, lecture: p.lecture, angle: p.angle, tone: S.tone, fixes: v.blocking_failures, onLog: plog });
-      v = await api.verifyLesson({ lecture: p.lecture, angle: p.angle, lesson: p.lesson, material: mat, onLog: plog });
+    if (!p.lecture) {
+      set('read', 'run');
+      p.lecture = await api.readLecture({ node: n, material: mat, onLog: plog });
+      p.nRead = `${p.lecture.objectives.length} concepts`;
     }
-    p.verify = v; p.nVerify = v.pass ? 'passed' : `${v.blocking_failures.length} open issue(s)`;
-    set('verify', v.pass ? 'done' : 'err');
-    if (p.syllabusOnly) p.lesson.syllabus_only = true;
-    setTimeout(() => go('concept'), 600);
+    set('read', 'done');
+    if (!p.angle) {
+      set('angle', 'run'); set('research', 'run');
+      p.angle = await api.chooseAngle({ node: n, lecture: p.lecture, interests: S.interests, recent: S.recentAngles.slice(-3), onLog: plog });
+      p.nAngle = `${p.angle.level} · ${p.angle.lens}`; p.nResearch = `${(p.angle.fact_sheet || []).length} sourced facts`;
+    }
+    p.steps.angle = 'done'; set('research', 'done');
+    if (!p.lesson) {
+      set('write', 'run');
+      p.lesson = await api.generateLesson({ node: n, lecture: p.lecture, angle: p.angle, tone: S.tone, onLog: plog });
+    }
+    set('write', 'done');
   } catch (e) {
     p.error = e.message; plog('Error: ' + e.message);
     for (const k of Object.keys(p.steps)) if (p.steps[k] === 'run') p.steps[k] = 'err';
-    render();
+    return render();
   }
+  // The independent check improves the lesson but never blocks it.
+  set('verify', 'run');
+  try {
+    let v = await api.verifyLesson({ lecture: p.lecture, angle: p.angle, lesson: p.lesson, material: mat, onLog: plog });
+    if (!v.pass && v.blocking_failures?.length) {
+      plog(`Checker flagged ${v.blocking_failures.length} item(s). Fixing.`);
+      try {
+        const fixed = await api.generateLesson({ node: n, lecture: p.lecture, angle: p.angle, tone: S.tone, fixes: v.blocking_failures, onLog: plog });
+        p.lesson = fixed;
+        v = await api.verifyLesson({ lecture: p.lecture, angle: p.angle, lesson: p.lesson, material: mat, onLog: plog });
+      } catch (e) { plog('Fix round failed: ' + e.message); }
+    }
+    p.verify = v; p.nVerify = v.pass ? 'passed' : `${(v.blocking_failures || []).length} open issue(s)`;
+    set('verify', v.pass ? 'done' : 'err');
+  } catch (e) {
+    plog('Checker error: ' + e.message + ' Continuing without the independent check.');
+    p.verify = { pass: false, unchecked: true, blocking_failures: [] };
+    p.nVerify = 'skipped (checker error)';
+    set('verify', 'err');
+  }
+  if (p.syllabusOnly) p.lesson.syllabus_only = true;
+  setTimeout(() => go('concept'), 900);
 }
 
 function conceptView() {
@@ -383,7 +402,7 @@ function conceptView() {
         <strong style="font-size:14px;margin-top:6px">World facts this lesson uses</strong>
         ${(A.fact_sheet || []).map((f) => `<div style="font-size:13px;display:flex;gap:8px">${icon('check', 15, '#3BE08A')}<span>${esc(f.text)} ${f.source_url ? `<a href="${esc(f.source_url)}" target="_blank" rel="noopener">${esc(f.source_title || 'Source')}</a>` : `<span class="src">${esc(f.source_title || '')}</span>`}</span></div>`).join('') || '<span class="mut">None</span>'}
         ${A.candidates?.length ? `<details><summary class="mut" style="font-size:13px">Angles the agent weighed</summary><ul style="font-size:13px;padding-left:18px">${A.candidates.map((c) => `<li>${esc(c.level)} · ${esc(c.lens)} (${esc(c.entity)}): fit ${c.fit}, grounding ${c.grounding}${c.kept ? ' ✓' : ''}${c.note ? ' — ' + esc(c.note) : ''}</li>`).join('')}</ul></details>` : ''}
-        ${p.verify && !p.verify.pass ? `<div class="note" style="font-size:13px">${icon('alert', 16, '#FFB547')}<span>The checker still flagged: ${esc(p.verify.blocking_failures.map((f) => f.claim || f.card).join('; '))}</span></div>` : ''}
+        ${p.verify?.unchecked ? `<div class="note" style="font-size:13px">${icon('alert', 16, '#FFB547')}<span>The independent check couldn't run this time, so this lesson hasn't been double-checked. Use "Original wording" if anything looks off.</span></div>` : p.verify && !p.verify.pass ? `<div class="note" style="font-size:13px">${icon('alert', 16, '#FFB547')}<span>The checker still flagged: ${esc((p.verify.blocking_failures || []).map((f) => f.claim || f.card).join('; '))}</span></div>` : ''}
       </aside>
     </div></main>
   <footer class="footer"><span class="mut">${L.objectives.length} concepts · boss · about 8 minutes</span><button class="btn pri" data-act="play">${icon('play')}Start lesson</button></footer>`;
@@ -666,7 +685,7 @@ $app.addEventListener('click', async (e) => {
   if (a === 'course') { S.selectedCourse = d.code; S.selectedNode = null; save(); return render(); }
   if (a === 'node') { S.selectedNode = d.id; save(); return render(); }
   if (a === 'startLesson') return startLesson(d.id);
-  if (a === 'retryPipe') { T.pipe.started = false; T.pipe.steps = {}; T.pipe.log = []; T.pipe.error = null; return render(); }
+  if (a === 'retryPipe') { T.pipe.started = false; T.pipe.error = null; plog('Retrying from the step that failed'); return render(); }
   if (a === 'rmObj') { T.pipe.lecture.objectives.splice(+d.i, 1); return render(); }
   if (a === 'play') return startPlay();
   if (a === 'next') return onNext();
