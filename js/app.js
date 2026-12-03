@@ -1,8 +1,8 @@
-import { esc, icon, LOGO, setupHeader, toast } from './ui.js?v=202612022252';
-import { parseICS, groupByCourse, daysBetween, fmtDate } from './ics.js?v=202612022252';
-import { extractText } from './files.js?v=202612022252';
-import * as api from './api.js?v=202612022252';
-import { settings } from './api.js?v=202612022252';
+import { esc, icon, LOGO, setupHeader, toast } from './ui.js?v=202612022348';
+import { parseICS, groupByCourse, daysBetween, fmtDate } from './ics.js?v=202612022348';
+import { extractText } from './files.js?v=202612022348';
+import * as api from './api.js?v=202612022348';
+import { settings } from './api.js?v=202612022348';
 
 const $app = document.getElementById('app');
 const VERSION = new URL(import.meta.url).searchParams.get('v') || 'dev';
@@ -151,17 +151,11 @@ const VIEWS = {
     const cl = courseList();
     return `${setupHeader(4)}<main class="main narrow">
       <div class="row" style="justify-content:space-between;align-items:flex-end"><div class="col" style="max-width:620px"><span class="tag">Step 4 of 5 · optional</span><h1>Got lecture notes or course docs?</h1>
-      <p class="mut" style="font-size:16px">Lessons are built from these. Lumo guesses which lesson each file covers. Check it, or set "whole course" for things like a full slide deck. You can also add notes from any lesson later.</p></div><button class="btn sec" data-act="go" data-to="interests">Skip for now</button></div>
+      <p class="mut" style="font-size:16px">Lessons are built from these. Add what you have, or skip and add them from any lesson later.</p></div><button class="btn sec" data-act="go" data-to="interests">Skip for now</button></div>
       <section class="card"><ul class="list">${cl.map((c) => {
         const files = S.materials[c.code] || [];
         return `<li><div style="flex:1 1 260px"><strong>${esc(c.code)}</strong> <span class="mut" style="font-size:13px">${esc(c.title)}</span>
-          <div class="col" style="margin-top:8px;gap:8px">${files.map((f, i) => `<div class="row" style="flex-wrap:nowrap;gap:8px"><span class="chip sm static" style="max-width:260px;overflow:hidden">${icon('file', 13, '#7FA6FF')}${esc(f.name)}</span>
-            <label class="sr" for="mn-${esc(c.code)}-${i}">Which lesson ${esc(f.name)} covers</label>
-            <select id="mn-${esc(c.code)}-${i}" class="field" style="min-height:34px;font-size:13px;padding:0 10px;flex:1" data-in="matnode" data-code="${esc(c.code)}" data-i="${i}">
-              <option value="" ${!f.node ? 'selected' : ''}>Covers: the whole course</option>
-              ${lessonsOf(c.code).map((l) => `<option value="${esc(l.id)}" ${f.node === l.id ? 'selected' : ''}>Covers: ${esc(l.title)} · ${fmtDate(l.date)}</option>`).join('')}
-            </select>
-            <button class="btn sec sm" data-act="rmMat" data-code="${esc(c.code)}" data-i="${i}" aria-label="Remove ${esc(f.name)}">${icon('x', 12)}</button></div>`).join('') || '<span class="mut" style="font-size:13px">No files yet</span>'}</div></div>
+          <div class="row" style="margin-top:6px">${files.map((f, i) => `<span class="chip sm static">${icon('file', 13, '#7FA6FF')}${esc(f.name)}<button class="btn sm" style="min-height:24px;padding:0 4px" data-act="rmMat" data-code="${esc(c.code)}" data-i="${i}" aria-label="Remove ${esc(f.name)}">${icon('x', 12)}</button></span>`).join('') || '<span class="mut" style="font-size:13px">No files yet</span>'}</div></div>
           <label class="btn sec sm">${icon('plus', 14)}Add<input type="file" class="sr" multiple accept=".pdf,.docx,.txt,.md" data-in="matfile" data-code="${esc(c.code)}"></label>
           <button class="btn sec sm" data-act="pasteMat" data-code="${esc(c.code)}">Paste text</button></li>`;
       }).join('')}</ul></section>
@@ -246,14 +240,14 @@ function treeView() {
   const c = cl.find((x) => x.code === S.selectedCourse) || cl[0];
   const nodes = nodesFor(c);
   const sel = nodes.find((n) => n.id === S.selectedNode) || nodes.find((n) => n.state === 'next') || nodes[0];
-  const hasMatFor = (n) => settings.demoMode || materialFor(n).files.length > 0;
+  const hasMat = settings.demoMode || (S.materials[c.code] || []).length > 0;
   const W = 620, gap = 118, xs = [310, 240, 310, 380];
   const pos = nodes.map((n, i) => ({ x: xs[i % 4], y: 60 + i * gap }));
   const H = Math.max(200, 60 + nodes.length * gap);
   const path = pos.map((p, i) => (i ? `C ${pos[i - 1].x} ${pos[i - 1].y + gap / 2} ${p.x} ${p.y - gap / 2} ${p.x} ${p.y}` : `M ${p.x} ${p.y}`)).join(' ');
   const nodeHtml = nodes.map((n, i) => {
     const p = pos[i]; const big = n.state === 'next' || n.type !== 'lesson'; const sz = big ? 80 : 66;
-    const need = n.type === 'lesson' && n.state !== 'done' && !settings.demoMode && filesForLesson(n).length === 0 && !cachedLesson(n.id);
+    const need = n.type === 'lesson' && n.state !== 'done' && !hasMat;
     const cls = n.state === 'done' ? 'done' : n.type !== 'lesson' ? 'boss' : n.state === 'next' ? (need ? 'next need' : 'next') : need ? 'need' : '';
     const ic = n.state === 'done' ? icon('check', 26, '#3BE08A', 3) : n.type !== 'lesson' ? icon('trophy', 30, '#FFC940') : n.state === 'next' ? icon('play', 28, '#fff') : need ? icon('upload', 22, '#FFB547') : icon('book', 22, '#7C89B0');
     const right = p.x >= 310; const left = right ? p.x + sz / 2 + 14 : p.x - sz / 2 - 184;
@@ -267,16 +261,16 @@ function treeView() {
       <section class="card" style="flex:999 1 540px;min-width:0;padding:12px;overflow-x:auto" aria-label="Skill tree">
         ${nodes.length ? `<div class="tree" style="width:${W}px;height:${H}px"><svg aria-hidden="true" width="${W}" height="${H}" style="position:absolute;inset:0"><path d="${path}" stroke="#22305C" stroke-width="4" fill="none" stroke-linecap="round"/></svg>${nodeHtml}</div>` : '<p class="mut pad">Nothing upcoming in this course.</p>'}
       </section>
-      ${sel ? lessonPanel(sel) : ''}
+      ${sel ? lessonPanel(sel, hasMat) : ''}
     </div></main>`;
 }
-function lessonPanel(n) {
+function lessonPanel(n, hasMat) {
   const isLesson = n.type === 'lesson';
   return `<aside class="card pad col" style="flex:1 1 280px;gap:14px" aria-label="Lesson path">
     <span class="tag blue">${isLesson ? 'Lesson path' : 'Checkpoint'}</span><h2>${esc(n.title)}</h2>
     <span class="mut" style="font-size:13px">${esc(n.code)} · ${fmtDate(new Date(n.date), true)} · ${dayWord(daysBetween(today(), new Date(n.date)))}</span>
     ${isLesson ? `<ol class="list">${[['play', 'Hook'], ['book', 'Concept 1'], ['target', 'Concept 2'], ['tree', 'Concept 3'], ['trophy', 'Boss'], ['chest', 'Reward']].map(([i, t]) => `<li style="padding:8px 0;border:0">${icon(i, 16, i === 'trophy' || i === 'chest' ? '#FFC940' : '#7FA6FF')}<span class="mut" style="font-size:14px">${t}</span></li>`).join('')}</ol>
-      ${lessonFilesBox(n)}
+      ${hasMat ? '' : `<div class="note" style="font-size:13px">${icon('upload', 16, '#FFB547')}<span>No material for this course yet.</span></div>`}
       ${S.cleared[n.id] ? `<span class="ok" style="font-weight:700">${icon('check', 16)} Cleared</span>` : ''}
       ${cachedLesson(n.id) ? `<span class="mut" style="font-size:13px">${icon('check', 14, '#3BE08A')} Built ${esc(cachedLesson(n.id).angle.level)} · ${esc(cachedLesson(n.id).angle.lens)}. Opening it again uses no credits.</span>` : ''}
       <button class="btn pri" data-act="startLesson" data-id="${esc(n.id)}" style="min-height:54px">${icon('play')}${cachedLesson(n.id)?.play ? 'Resume' : S.cleared[n.id] ? 'Replay' : cachedLesson(n.id) ? 'Open lesson' : 'Start'}</button>
@@ -285,90 +279,51 @@ function lessonPanel(n) {
   </aside>`;
 }
 
-function lessonFilesBox(n) {
-  if (settings.demoMode) return '';
-  const own = filesForLesson(n); const wide = courseWideFiles(n.code);
-  const list = own.map((f) => `<span class="chip sm static">${icon('file', 13, '#7FA6FF')}${esc(f.name)}<button class="btn sm" style="min-height:24px;padding:0 4px" data-act="rmMatFile" data-code="${esc(n.code)}" data-name="${esc(f.name)}" data-node="${esc(n.id)}" aria-label="Remove ${esc(f.name)}">${icon('x', 12)}</button></span>`).join('');
-  const status = own.length ? `<span class="ok" style="font-size:13px;font-weight:700">${icon('check', 14)} Notes for this lesson</span>`
-    : wide.length ? `<span class="mut" style="font-size:13px">No notes for this lesson. ${wide.length} course-wide file${wide.length === 1 ? '' : 's'} will be checked for this topic first.</span>`
-    : `<span class="warn" style="font-size:13px;font-weight:700">${icon('upload', 14)} No notes for this lesson yet</span>`;
-  return `<div class="c2 pad-s col" style="gap:8px">${status}${list ? `<div class="row">${list}</div>` : ''}
-    <label class="btn sec sm" style="align-self:flex-start">${icon('plus', 14)}Add notes for this lesson<input type="file" class="sr" multiple accept=".pdf,.docx,.txt,.md" data-in="lessonfile" data-code="${esc(n.code)}" data-node="${esc(n.id)}"></label></div>`;
-}
-
 // ---------------- Pipeline ----------------
 // A fingerprint of the files a result was built from: if it matches, reuse the result.
 const sigOf = (files) => (files || []).map((f) => `${f.name}:${(f.text || '').length}`).join('|');
 const modeTag = () => (settings.demoMode ? 'demo' : 'live');
-function lessonSig(n, syllabusOnly) { return `${modeTag()}|${syllabusOnly ? 'syllabus-only' : sigOf(materialFor(n).files)}`; }
-// Materials belong to one lesson (f.node = lesson id) or, if f.node is empty, to the whole course.
-const STOP = new Set('the and for from with into case preparation prep session discussion class module takeaways assignment quiz review part notes reading week lecture slides'.split(' '));
-const keywords = (t) => String(t).toLowerCase().replace(/session\s*\d+\s*:?/g, '').split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !STOP.has(w));
-function lessonsOf(code) {
-  const c = courseList().find((x) => x.code === code);
-  return c ? c.events.filter((e) => e.type === 'lesson').map((e) => ({ id: e.uid, title: e.title, date: e.date })) : [];
-}
-// Guess which lesson a file is for from its name and opening text (no API call). Null = whole course.
-function guessLesson(code, file) {
-  const hay = `${file.name} ${file.text.slice(0, 4000)}`.toLowerCase();
-  let best = null, score = 0;
-  for (const l of lessonsOf(code)) {
-    const ks = keywords(l.title); if (!ks.length) continue;
-    const sc = ks.filter((k) => hay.includes(k)).length / ks.length;
-    if (sc > score) { score = sc; best = l; }
-  }
-  return score >= 0.5 ? best.id : null;
-}
-const filesForLesson = (n) => (S.materials[n.code] || []).filter((f) => f.node === n.id);
-const courseWideFiles = (code) => (S.materials[code] || []).filter((f) => !f.node);
-const lessonTitle = (code, id) => (lessonsOf(code).find((l) => l.id === id) || {}).title || 'a lesson';
+function lessonSig(code, syllabusOnly) { return `${modeTag()}|${syllabusOnly ? 'syllabus-only' : sigOf(S.materials[code])}`; }
 function cachedLesson(id) { const c = (S.lessons || {})[id]; return c && c.lesson && c.lecture && c.angle ? c : null; }
 function currentNode() {
   for (const c of courseList()) for (const n of nodesFor(c)) if (n.id === T.nodeId) return n;
   return null;
 }
-function materialFor(n) {
-  const own = filesForLesson(n); const wide = courseWideFiles(n.code); const files = [...own, ...wide];
-  return { files, lessonFiles: own.length, courseFiles: wide.length,
-    text: files.map((f) => `### ${f.name} (${f.node ? 'notes for this lesson' : 'course-wide file'})\n${f.text}`).join('\n\n') };
+function materialFor(code) {
+  const files = S.materials[code] || [];
+  return { text: files.map((f) => `### ${f.name}\n${f.text}`).join('\n\n'), names: files.map((f) => f.name) };
 }
 function startLesson(id) {
   T.nodeId = id; S.activeNode = id;
   const n = currentNode();
   if (!n) return;
-  const m = materialFor(n);
+  const hasMat = (S.materials[n.code] || []).length > 0;
   const c = cachedLesson(id);
-  if (!m.files.length && c?.syllabusOnly && c.sig === lessonSig(n, true)) return beginPipeline(true);
-  if (!m.files.length && !settings.demoMode) return lowDataModal(n);
+  if (!hasMat && c?.syllabusOnly && c.sig === lessonSig(n.code, true)) return beginPipeline(true);
+  if (!hasMat && !settings.demoMode) return lowDataModal(n);
   beginPipeline(false);
 }
-function lowDataModal(n, coverage) {
-  const wide = courseWideFiles(n.code);
+function lowDataModal(n) {
   const bg = document.createElement('div');
   bg.className = 'modalbg';
-  const why = coverage
-    ? `Your ${esc(n.code)} files don't cover <strong style="color:#EEF2FF">${esc(n.title)}</strong>.${coverage.note ? ' ' + esc(coverage.note) : ''}`
-    : `There are no notes for <strong style="color:#EEF2FF">${esc(n.title)}</strong> yet.`;
   bg.innerHTML = `<section class="modal" role="dialog" aria-modal="true" aria-labelledby="ldt">
-    <div class="row" style="justify-content:space-between;flex-wrap:nowrap"><div class="col" style="gap:4px"><span class="tag">${esc(n.code)} · ${esc(n.title)}</span><h2 id="ldt">Add notes for this lesson</h2></div><button class="btn sec iconbtn" data-close aria-label="Close">${icon('x')}</button></div>
-    <p class="mut">${why} Add the case, slides, reading or your notes for this lesson so it matches what your professor teaches.</p>
-    <label class="drop" style="min-height:90px"><div class="ibox blue">${icon('upload', 22, '#fff')}</div><div><strong>Drop notes for this lesson</strong><p class="mut" style="font-size:13px">Attached to ${esc(n.title)} only</p></div><input type="file" class="sr" multiple accept=".pdf,.docx,.txt,.md" id="ldfile"></label>
-    <div class="note">${icon('alert', 20, '#FFB547')}<span>Without material for this lesson, it can be inaccurate or miss what your class covers. It will be marked <strong>Syllabus only</strong>.</span></div>
-    <div class="row" style="justify-content:space-between"><div class="row"><button class="btn sec" data-anyway>Start syllabus-only</button>${coverage && wide.length ? '<button class="btn sec" data-useanyway>Use my course files anyway</button>' : ''}</div><span class="mut" style="font-size:13px" id="ldmsg"></span></div></section>`;
+    <div class="row" style="justify-content:space-between;flex-wrap:nowrap"><div class="col" style="gap:4px"><span class="tag">${esc(n.code)} · ${esc(n.title)}</span><h2 id="ldt">Unlock this lesson</h2></div><button class="btn sec iconbtn" data-close aria-label="Close">${icon('x')}</button></div>
+    <p class="mut">Lumo has no course material for ${esc(n.code)}. Add the slides, reading or your notes so the lesson matches what your professor teaches.</p>
+    <label class="drop" style="min-height:90px"><div class="ibox blue">${icon('upload', 22, '#fff')}</div><div><strong>Drop slides, PDF, notes or a transcript</strong><p class="mut" style="font-size:13px">Attached to ${esc(n.code)}</p></div><input type="file" class="sr" multiple accept=".pdf,.docx,.txt,.md" id="ldfile"></label>
+    <div class="note">${icon('alert', 20, '#FFB547')}<span>Without enough course material, this lesson can be inaccurate or miss what your class covers. It will be marked <strong>Syllabus only</strong>.</span></div>
+    <div class="row" style="justify-content:space-between"><button class="btn sec" data-anyway>Start anyway</button><span class="mut" style="font-size:13px" id="ldmsg"></span></div></section>`;
   document.body.appendChild(bg);
   bg.querySelector('[data-close]').onclick = () => bg.remove();
   bg.querySelector('[data-anyway]').onclick = () => { bg.remove(); beginPipeline(true); };
-  const ua = bg.querySelector('[data-useanyway]');
-  if (ua) ua.onclick = () => { bg.remove(); const c = S.lessons[n.id]; if (c) c.coverageOk = true; save(); beginPipeline(false); };
   bg.querySelector('#ldfile').onchange = async (e) => {
     bg.querySelector('#ldmsg').textContent = 'Reading…';
-    const ok = await addMaterials(n.code, e.target.files, n.id);
+    const ok = await addMaterials(n.code, e.target.files);
     if (ok) { bg.remove(); beginPipeline(false); } else bg.querySelector('#ldmsg').textContent = 'Could not read that file.';
   };
 }
 function beginPipeline(syllabusOnly, force = false) {
   const n = currentNode();
-  const sig = lessonSig(n, syllabusOnly);
+  const sig = lessonSig(n.code, syllabusOnly);
   S.lessons ||= {};
   let c = S.lessons[n.id];
   if (force || !c || c.sig !== sig) c = S.lessons[n.id] = { sig, syllabusOnly, steps: {}, log: [], builtAt: new Date().toISOString() };
@@ -400,22 +355,13 @@ function plog(msg) {
 async function runPipeline() {
   const p = T.pipe; p.started = true; p.error = null;
   const n = currentNode();
-  const mat = p.syllabusOnly ? { text: '' } : materialFor(n);
+  const mat = p.syllabusOnly ? { text: '' } : materialFor(n.code);
   const set = (k, v) => { p.steps[k] = v; render(); };
   try {
     if (!p.lecture) {
       set('read', 'run');
-      p.lecture = await api.readLecture({ node: n, material: mat, onLog: plog, skipCoverage: p.coverageOk });
-      p.nRead = `${(p.lecture.objectives || []).length} concepts`; save();
-    }
-    // Course-wide files may be about a different lesson (e.g. the Dropbox case for a Rent the Runway lesson).
-    if (p.coverageOk && !(p.lecture.objectives || []).length) { p.lecture = null; throw new Error('No concepts could be pulled from these files for this lesson. Add notes for this lesson, or start syllabus-only.'); }
-    if (!p.syllabusOnly && !p.coverageOk && (p.lecture.covers_topic === false || !(p.lecture.objectives || []).length)) {
-      const note = p.lecture.coverage_note || '';
-      plog(`These files don't cover "${n.title}". ${note}`);
-      p.lecture = null; p.started = false; save();
-      go('tree');
-      return lowDataModal(n, { note });
+      p.lecture = await api.readLecture({ node: n, material: mat, onLog: plog });
+      p.nRead = `${p.lecture.objectives.length} concepts`; save();
     }
     set('read', 'done');
     if (!p.angle) {
@@ -472,7 +418,6 @@ function conceptView() {
       </div>
       <aside class="card pad col" style="flex:1 1 340px" aria-label="Your world">
         <span class="tag blue">Angle</span><strong style="font-size:17px">${esc(A.level)} · ${esc(A.lens)}</strong><p class="mut" style="font-size:14px">${esc(A.why)}</p>
-        ${A.ungrounded ? `<div class="note" style="font-size:13px">${icon('alert', 16, '#FFB547')}<span>No sources could be found for this angle, so its scenes are framed as hypotheticals ("imagine a studio like ${esc(A.entity)}…") and state no real facts about it. Rebuild later to try the research again.</span></div>` : ''}
         <strong style="font-size:14px;margin-top:6px">World facts this lesson uses</strong>
         ${(A.fact_sheet || []).map((f) => `<div style="font-size:13px;display:flex;gap:8px">${icon('check', 15, '#3BE08A')}<span>${esc(f.text)} ${f.source_url ? `<a href="${esc(f.source_url)}" target="_blank" rel="noopener">${esc(f.source_title || 'Source')}</a>` : `<span class="src">${esc(f.source_title || '')}</span>`}</span></div>`).join('') || '<span class="mut">None</span>'}
         ${A.candidates?.length ? `<details><summary class="mut" style="font-size:13px">Angles the agent weighed</summary><ul style="font-size:13px;padding-left:18px">${A.candidates.map((c) => `<li>${esc(c.level)} · ${esc(c.lens)} (${esc(c.entity)}): fit ${c.fit}, grounding ${c.grounding}${c.kept ? ' ✓' : ''}${c.note ? ' — ' + esc(c.note) : ''}</li>`).join('')}</ul></details>` : ''}
@@ -701,20 +646,15 @@ async function runSemester() {
 }
 
 // ---------------- Files ----------------
-async function addMaterials(code, files, nodeId) {
+async function addMaterials(code, files) {
   let ok = false;
   for (const f of files) {
-    try {
-      const r = await extractText(f);
-      const node = nodeId !== undefined ? nodeId : guessLesson(code, r);
-      (S.materials[code] ||= []).push({ name: r.name, text: r.text.slice(0, 200000), node });
-      toast(node ? `${r.name}: attached to ${lessonTitle(code, node)}` : `${r.name}: added for the whole course`);
-      ok = true;
-    } catch (e) { toast(e.message); }
+    try { const r = await extractText(f); (S.materials[code] ||= []).push({ name: r.name, text: r.text.slice(0, 200000) }); ok = true; }
+    catch (e) { toast(e.message); }
   }
   save(); return ok;
 }
-async function handleFiles(kind, files, code, node) {
+async function handleFiles(kind, files, code) {
   if (kind === 'sylfile') {
     const f = files[0]; if (!f || !code) return;
     try { const r = await extractText(f); S.syllabi[code] = [{ name: r.name, text: r.text.slice(0, 150000) }]; T.semester = null; }
@@ -727,8 +667,6 @@ async function handleFiles(kind, files, code, node) {
     save(); render();
   } else if (kind === 'matfile') {
     toast('Reading…'); await addMaterials(code, files); render();
-  } else if (kind === 'lessonfile') {
-    toast('Reading…'); await addMaterials(code, files, node); render();
   }
 }
 
@@ -742,10 +680,6 @@ function settingsModal() {
     <div class="grid2"><div class="col" style="gap:6px"><label class="lbl" for="m1">Main model</label><input id="m1" class="field" value="${esc(settings.model)}"></div>
       <div class="col" style="gap:6px"><label class="lbl" for="m2">Fast model</label><input id="m2" class="field" value="${esc(settings.fastModel)}"></div></div>
     <div class="col" style="gap:6px"><label class="lbl" for="td">Demo "today"</label><input id="td" class="field" type="date" value="${esc(S.today)}"></div>
-    <div class="col" style="gap:6px"><label class="lbl" for="dp">Research depth</label>
-      <select id="dp" class="field"><option value="light" ${settings.depth === 'light' ? 'selected' : ''}>Light: up to 2 web searches per lesson (cheapest)</option><option value="standard" ${settings.depth === 'standard' ? 'selected' : ''}>Standard: up to 4 web searches per lesson</option><option value="deep" ${settings.depth === 'deep' ? 'selected' : ''}>Deep: up to 8 searches, plus checker spot-checks</option></select>
-      <p class="mut" style="font-size:12px">Facts found once are saved and reused by later lessons for 30 days.</p></div>
-    ${(() => { const u = api.usage(); return u.calls ? `<p class="mut" style="font-size:13px">Used in this browser: ${u.calls} calls · ${Math.round((u.input || 0) / 1000)}k input tokens (+${Math.round((u.cacheRead || 0) / 1000)}k from the cheaper cache) · ${Math.round((u.output || 0) / 1000)}k output · ${u.searches || 0} web searches <button class="btn sm" data-resetusage style="min-height:24px;padding:0 6px">reset count</button></p>` : ''; })()}
     <label class="row" style="font-weight:600"><input type="checkbox" id="dm" ${settings.demoMode ? 'checked' : ''} style="width:20px;height:20px"> Demo mode (pre-built lesson, no API calls)</label>
     <div class="row"><button class="btn pri" data-save>Save</button><button class="btn sec" data-test>Test key</button><span id="tmsg" class="mut" style="font-size:13px"></span></div>
     <hr style="border:0;border-top:1px solid #22305C;width:100%">
@@ -753,12 +687,11 @@ function settingsModal() {
     <p class="src">Version ${esc(VERSION)} · Reset clears your semester, syllabi, materials, interests and progress in this browser. Your key stays.</p></section>`;
   document.body.appendChild(bg);
   const q = (s) => bg.querySelector(s);
-  const apply = () => { settings.key = q('#k').value.trim(); settings.model = q('#m1').value.trim(); settings.fastModel = q('#m2').value.trim(); settings.demoMode = q('#dm').checked; settings.depth = q('#dp').value; S.today = q('#td').value || S.today; save(); };
+  const apply = () => { settings.key = q('#k').value.trim(); settings.model = q('#m1').value.trim(); settings.fastModel = q('#m2').value.trim(); settings.demoMode = q('#dm').checked; S.today = q('#td').value || S.today; save(); };
   q('[data-close]').onclick = () => bg.remove();
-  const ru = q('[data-resetusage]'); if (ru) ru.onclick = () => { api.resetUsage(); ru.parentElement.remove(); };
   q('[data-save]').onclick = () => { apply(); bg.remove(); render(); toast('Saved'); };
   q('[data-test]').onclick = async () => { apply(); q('#tmsg').textContent = 'Testing…'; try { await api.testKey(); q('#tmsg').textContent = 'Key works.'; } catch (e) { q('#tmsg').textContent = e.message; } };
-  q('[data-reset]').onclick = () => { if (confirm('Clear all semester data, interests and progress in this browser?')) { const k = settings.key; localStorage.removeItem('lumo.state'); api.clearFactCache(); settings.key = k; S = blank(); T = {}; bg.remove(); render(); } };
+  q('[data-reset]').onclick = () => { if (confirm('Clear all semester data, interests and progress in this browser?')) { const k = settings.key; localStorage.removeItem('lumo.state'); settings.key = k; S = blank(); T = {}; bg.remove(); render(); } };
   q('[data-forget]').onclick = () => { settings.key = ''; q('#k').value = ''; toast('Key removed'); };
 }
 
@@ -775,7 +708,6 @@ $app.addEventListener('click', async (e) => {
   if (a === 'sampleIcs') { await loadSample(); return render(); }
   if (a === 'minutes') { S.minutes = +d.m; save(); return render(); }
   if (a === 'rmMat') { S.materials[d.code].splice(+d.i, 1); save(); return render(); }
-  if (a === 'rmMatFile') { const arr = S.materials[d.code] || []; const k = arr.findIndex((f) => f.name === d.name && f.node === d.node); if (k >= 0) arr.splice(k, 1); save(); return render(); }
   if (a === 'pasteMat') return pasteModal(d.code);
   if (a === 'pick') return pickInterest(+d.level, d.opt);
   if (a === 'saveInterest') { const p = T.drill.path; if (p.length && S.interests.length < 3) S.interests.push(p); T.drill = null; save(); return render(); }
@@ -790,7 +722,7 @@ $app.addEventListener('click', async (e) => {
   if (a === 'rmObj') { T.pipe.lecture.objectives.splice(+d.i, 1); return render(); }
   if (a === 'play') return startPlay(false);
   if (a === 'resume') return startPlay(true);
-  if (a === 'rebuild') { if (!confirm('Rebuild this lesson from scratch? This runs the research again and uses API credits.')) return; T.nodeId = d.id; S.activeNode = d.id; const n = currentNode(); const c = cachedLesson(d.id); return beginPipeline(c ? c.syllabusOnly && !materialFor(n).files.length : false, true); }
+  if (a === 'rebuild') { if (!confirm('Rebuild this lesson from scratch? This runs the research again and uses API credits.')) return; T.nodeId = d.id; S.activeNode = d.id; const n = currentNode(); const c = cachedLesson(d.id); return beginPipeline(c ? c.syllabusOnly && !(S.materials[n.code] || []).length : false, true); }
   if (a === 'next') return onNext();
   if (a === 'choose') { T.play.sel = +d.i; if (T.play.state === 'wrong') T.play.state = 'retry'; return render(); }
   if (a === 'check') return onCheck();
@@ -804,8 +736,7 @@ $app.addEventListener('click', async (e) => {
 $app.addEventListener('change', (e) => {
   const el = e.target; if (!el.dataset.in) return;
   if (el.dataset.in === 'ctitle') { (S.courseTitles ||= {})[el.dataset.code] = el.value.trim(); save(); return; }
-  if (el.dataset.in === 'matnode') { const f = (S.materials[el.dataset.code] || [])[+el.dataset.i]; if (f) { f.node = el.value || null; save(); } return; }
-  handleFiles(el.dataset.in, el.files, el.dataset.code, el.dataset.node);
+  handleFiles(el.dataset.in, el.files, el.dataset.code);
 });
 $app.addEventListener('submit', (e) => {
   e.preventDefault();
@@ -855,7 +786,7 @@ function pasteModal(code) {
     <div class="row"><button class="btn pri" data-ok>Add</button><button class="btn sec" data-close>Cancel</button></div></section>`;
   document.body.appendChild(bg);
   bg.querySelector('[data-close]').onclick = () => bg.remove();
-  bg.querySelector('[data-ok]').onclick = () => { const t = bg.querySelector('#px').value.trim(); if (t) { const f = { name: bg.querySelector('#pn').value || 'Pasted notes', text: t }; f.node = guessLesson(code, f); (S.materials[code] ||= []).push(f); save(); } bg.remove(); render(); };
+  bg.querySelector('[data-ok]').onclick = () => { const t = bg.querySelector('#px').value.trim(); if (t) { (S.materials[code] ||= []).push({ name: bg.querySelector('#pn').value || 'Pasted notes', text: t }); save(); } bg.remove(); render(); };
 }
 async function loadSample() {
   const [ics, courses] = await Promise.all([fetch('data/sample-fall-2026.ics').then((r) => r.text()), fetch('data/sample-courses.json').then((r) => r.json())]);

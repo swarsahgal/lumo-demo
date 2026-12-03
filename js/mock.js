@@ -26,7 +26,7 @@ export async function suggest(path) {
 }
 
 const LECTURE = {
-  covers_topic: true, coverage_note: '', enough: true, syllabus_only: false,
+  enough: true, syllabus_only: false,
   objectives: [
     { id: 'c1', name: 'Value created', text: 'Define value created as willingness to pay minus cost', page: 'p. 3' },
     { id: 'c2', name: 'Advantage', text: 'Explain competitive advantage as creating more value than rivals', page: 'p. 4' },
