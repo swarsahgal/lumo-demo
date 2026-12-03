@@ -2,7 +2,7 @@
 // Sends one row per event to a Google Sheet through an Apps Script web app (experiment/apps-script.gs).
 // Only participants who arrive through an invite link (?pid=P07&arm=themed&demo=1) are logged.
 // Open any page with ?pid=off to stop logging in that browser.
-const ENDPOINT = ''; // paste the Apps Script web-app URL (ends in /exec)
+const ENDPOINT = 'https://script.google.com/macros/s/AKfycbxg-ks-g3hW5QsKFFKWXiJi0JUOq3UbktvHjlpbHoPJuiMTtVtklfEfWXHxNjjtH-pc/exec'; // paste the Apps Script web-app URL (ends in /exec)
 
 const q = new URLSearchParams(location.search);
 if (q.get('pid') === 'off') { localStorage.removeItem('lumo.pid'); localStorage.removeItem('lumo.arm'); }
