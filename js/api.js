@@ -1,8 +1,10 @@
 // Claude API client and the Lumo lesson pipeline.
 // Calls go straight from the browser with the student's own key (demo only).
-import * as mock from './mock.js?v=202612030835';
+import * as mock from './mock.js?v=202612030921';
 
 const API = 'https://api.anthropic.com/v1/messages';
+// Lumo's key proxy (proxy/worker.js). When set, live mode works with no key; a key in Settings still goes direct.
+export const PROXY = '';
 const ruleCache = {};
 
 export const settings = {
@@ -14,6 +16,8 @@ export const settings = {
   set fastModel(v) { store('lumo.fastModel', v); },
   get demoMode() { return store('lumo.demo') === '1'; },
   set demoMode(v) { store('lumo.demo', v ? '1' : '0'); },
+  // Live calls work with the student's own key, or through the proxy when there is none.
+  get canCall() { return !!(this.key || PROXY); },
 };
 
 function store(k, v) {
@@ -73,21 +77,20 @@ function recordUsage(step, model, u) {
 }
 
 async function callClaude({ system, user, model, maxTokens = 4096, webSearch = 0, onLog, step = 'Other' }) {
-  if (!settings.key) throw new Error('Add your Anthropic API key in Settings first.');
+  if (!settings.canCall) throw new Error('Add your Anthropic API key in Settings first.');
+  const direct = !!settings.key;
+  const headers = direct
+    ? { 'content-type': 'application/json', 'x-api-key': settings.key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' }
+    : { 'content-type': 'application/json' };
   const tools = webSearch ? [{ type: 'web_search_20250305', name: 'web_search', max_uses: webSearch }] : undefined;
   let messages = [{ role: 'user', content: user }];
   const allContent = [];
   const useModel = model || settings.model;
   let stopReason = '';
   for (let turn = 0; turn < 4; turn++) {
-    const res = await fetch(API, {
+    const res = await fetch(direct ? API : PROXY, {
       method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        'x-api-key': settings.key,
-        'anthropic-version': '2023-06-01',
-        'anthropic-dangerous-direct-browser-access': 'true',
-      },
+      headers,
       body: JSON.stringify({ model: useModel, max_tokens: maxTokens, system, messages, tools }),
     });
     if (!res.ok) {

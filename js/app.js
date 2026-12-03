@@ -1,10 +1,10 @@
-import { esc, icon, LOGO, setupHeader, toast } from './ui.js?v=202612030835';
-import { parseICS, groupByCourse, daysBetween, fmtDate, classify } from './ics.js?v=202612030835';
-import { extractText, markParts } from './files.js?v=202612030835';
-import * as api from './api.js?v=202612030835';
-import { settings } from './api.js?v=202612030835';
-import { track, demoLink, invite } from './track.js?v=202612030835';
-import { DEMO_CODE, DEMO_TITLE, DEMO_TODAY, DEMO_META, DEMO_SYLLABUS, DEMO_FILES, DEMO_SYLLABI } from './demo-data.js?v=202612030835';
+import { esc, icon, LOGO, setupHeader, toast } from './ui.js?v=202612030921';
+import { parseICS, groupByCourse, daysBetween, fmtDate, classify } from './ics.js?v=202612030921';
+import { extractText, markParts } from './files.js?v=202612030921';
+import * as api from './api.js?v=202612030921';
+import { settings } from './api.js?v=202612030921';
+import { track, demoLink, invite } from './track.js?v=202612030921';
+import { DEMO_CODE, DEMO_TITLE, DEMO_TODAY, DEMO_META, DEMO_SYLLABUS, DEMO_FILES, DEMO_SYLLABI } from './demo-data.js?v=202612030921';
 
 const $app = document.getElementById('app');
 const VERSION = new URL(import.meta.url).searchParams.get('v') || 'dev';
@@ -293,7 +293,7 @@ const VIEWS = {
           <p class="mut" style="font-size:18px;max-width:520px">Drop in your Canvas calendar and syllabi. Lumo turns each lecture into a skill path set in the real world of what you love: same concepts, same answers, a world you want to spend time in.</p>
           <div class="row"><button class="btn pri" data-act="start" style="min-height:56px;padding:0 28px;font-size:16px">Start with your semester ${icon('arrow')}</button>
           <button class="btn sec" data-act="demo" style="min-height:56px">Try demo mode</button></div>
-          <p class="mut" style="font-size:13px">${settings.key ? 'API key saved in this browser.' : 'Live mode needs an Anthropic API key (Settings). Demo mode runs without one.'}</p>
+          <p class="mut" style="font-size:13px">${settings.key ? 'API key saved in this browser.' : api.PROXY ? 'Live mode is ready, no key needed. Want a quick look instead? Try demo mode.' : 'Live mode needs an Anthropic API key (Settings). Demo mode runs without one.'}</p>
         </div>
         <div class="col" style="flex:1 1 380px">
           ${[['cal', 'Bring your semester', 'Your Canvas calendar and syllabi become skill trees with real deadlines.'],
@@ -802,7 +802,7 @@ function slicePages(f, ids) {
 // Saved on the file, so it runs once.
 const PAGEMAP_V = 1;
 async function mapFile(code, f, onLog) {
-  if (settings.demoMode || !settings.key || f.pagesV === PAGEMAP_V) return;
+  if (settings.demoMode || !settings.canCall || f.pagesV === PAGEMAP_V) return;
   const lessons = lessonsOf(code);
   if (pagesOf(f.text).length < 4 || lessons.length < 2) { f.pagesV = PAGEMAP_V; return; }
   onLog?.(`Matching ${f.name} to sessions`);
@@ -1424,7 +1424,7 @@ async function addMaterials(code, files, nodeId) {
       // Added from a lesson: it's that lesson's, unless the page map finds it covers more sessions.
       setNodes(f, nodeId !== undefined ? [nodeId] : guessLessons(code, f));
       (S.materials[code] ||= []).push(f);
-      if (pagesOf(f.text).length >= 4 && settings.key && !settings.demoMode) { toast(`${r.name}: matching pages to sessions…`); await mapFile(code, f); if (nodeId && !nodesOf(f).includes(nodeId)) setNodes(f, [nodeId, ...nodesOf(f)]); }
+      if (pagesOf(f.text).length >= 4 && settings.canCall && !settings.demoMode) { toast(`${r.name}: matching pages to sessions…`); await mapFile(code, f); if (nodeId && !nodesOf(f).includes(nodeId)) setNodes(f, [nodeId, ...nodesOf(f)]); }
       const ids = nodesOf(f);
       toast(!ids.length ? `${r.name}: added for the whole course` : ids.length === 1 ? `${r.name}: attached to ${lessonTitle(code, ids[0])}` : `${r.name}: covers ${ids.length} sessions`);
       ok = true;
@@ -1477,8 +1477,8 @@ function settingsModal() {
   const bg = document.createElement('div'); bg.className = 'modalbg';
   bg.innerHTML = `<section class="modal" role="dialog" aria-modal="true" aria-labelledby="st">
     <div class="row" style="justify-content:space-between"><h2 id="st">Settings</h2><button class="btn sec iconbtn" data-close aria-label="Close">${icon('x')}</button></div>
-    <label class="lbl" for="k">Anthropic API key</label><input id="k" class="field" type="password" autocomplete="off" placeholder="sk-ant-…" value="${esc(settings.key)}">
-    <p class="mut" style="font-size:13px">Stored only in this browser and sent only to api.anthropic.com. Use a key with a spending limit, and remove it after the demo on shared machines.</p>
+    <label class="lbl" for="k">Anthropic API key${api.PROXY ? ' (optional)' : ''}</label><input id="k" class="field" type="password" autocomplete="off" placeholder="${api.PROXY ? 'Leave empty to use Lumo’s key' : 'sk-ant-…'}" value="${esc(settings.key)}">
+    <p class="mut" style="font-size:13px">${api.PROXY ? 'Lumo runs live on its own key, so you can leave this empty. A key you add here is stored only in this browser and used instead.' : 'Stored only in this browser and sent only to api.anthropic.com. Use a key with a spending limit, and remove it after the demo on shared machines.'}</p>
     <div class="grid2"><div class="col" style="gap:6px"><label class="lbl" for="m1">Main model</label><select id="m1" class="field">${modelOptions(settings.model)}</select></div>
       <div class="col" style="gap:6px"><label class="lbl" for="m2">Fast model</label><select id="m2" class="field">${modelOptions(settings.fastModel)}</select></div></div>
     <p class="mut" style="font-size:13px">Prices are $ per million input / output tokens. Main model: choosing the angle, writing lessons, reading syllabi. Fast model: reading lectures, checking lessons, grading, matching files.</p>
