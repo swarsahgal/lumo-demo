@@ -38,6 +38,8 @@ button,input,textarea,select{font:inherit;color:inherit}
 .chip.goldchip{border-color:#5A4A1A;background:#1E1A0C;color:var(--gold)}
 .field{min-height:48px;border:1px solid var(--line2);border-radius:12px;padding:0 16px;font-size:15px;width:100%;background:#0B1128;color:var(--text)}
 textarea.field{padding:12px 16px;min-height:120px;resize:vertical}
+select.field{cursor:pointer;color-scheme:dark}
+select.field option{background:#0B1128;color:var(--text)}
 .field:focus,.btn:focus-visible,.chip:focus-visible{outline:2px solid var(--blue2);outline-offset:2px}
 label.lbl{font-size:14px;font-weight:600}
 .bar{height:8px;border-radius:4px;background:#1D2A52;overflow:hidden}

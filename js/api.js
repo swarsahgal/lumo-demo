@@ -1,6 +1,6 @@
 // Claude API client and the Lumo lesson pipeline.
 // Calls go straight from the browser with the student's own key (demo only).
-import * as mock from './mock.js?v=202612030742';
+import * as mock from './mock.js?v=202612030818';
 
 const API = 'https://api.anthropic.com/v1/messages';
 const ruleCache = {};
@@ -38,10 +38,19 @@ async function rules(...names) {
 // ---------- Usage per pipeline step ----------
 // Prices in $ per million tokens (input, output, cache read, cache write). Web search is $10 per 1,000.
 // Search results come back as input tokens, so they show up under the step's input cost too.
-const PRICES = {
-  'claude-sonnet-5-5': [2, 10, 0.10, 2.5],
-  'claude-haiku-5-5': [0.10, 0.50, 0.01, 0.125],
-};
+// The models Settings offers. Haiku 5.5's price is for prompts up to 100K tokens ($0.50 / $2.50 above that).
+export const MODELS = [
+  { id: 'claude-fable-5-2', name: 'Fable 5.2', note: 'most capable', price: [8, 40, 0.20, 10] },
+  { id: 'claude-opus-5-5', name: 'Opus 5.5', note: 'latest Opus', price: [4, 20, 0.20, 5] },
+  { id: 'claude-opus-5', name: 'Opus 5', note: '', price: [5, 25, 0.50, 6.25] },
+  { id: 'claude-opus-4-8', name: 'Opus 4.8', note: '', price: [5, 25, 0.50, 6.25] },
+  { id: 'claude-sonnet-5-5', name: 'Sonnet 5.5', note: 'default main', price: [2, 10, 0.10, 2.5] },
+  { id: 'claude-sonnet-5', name: 'Sonnet 5', note: '', price: [2, 10, 0.20, 2.5] },
+  { id: 'claude-sonnet-4-6', name: 'Sonnet 4.6', note: '', price: [3, 15, 0.30, 3.75] },
+  { id: 'claude-haiku-5-5', name: 'Haiku 5.5', note: 'default fast', price: [0.10, 0.50, 0.01, 0.125] },
+  { id: 'claude-haiku-4-5', name: 'Haiku 4.5', note: '', price: [1, 5, 0.10, 1.25] },
+];
+const PRICES = Object.fromEntries(MODELS.map((m) => [m.id, m.price]));
 const SEARCH_PRICE = 0.01;
 
 export function usage() { try { return JSON.parse(store('lumo.usage') || '{}'); } catch { return {}; } }

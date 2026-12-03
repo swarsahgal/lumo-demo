@@ -1,10 +1,10 @@
-import { esc, icon, LOGO, setupHeader, toast } from './ui.js?v=202612030742';
-import { parseICS, groupByCourse, daysBetween, fmtDate, classify } from './ics.js?v=202612030742';
-import { extractText, markParts } from './files.js?v=202612030742';
-import * as api from './api.js?v=202612030742';
-import { settings } from './api.js?v=202612030742';
-import { track, demoLink, invite } from './track.js?v=202612030742';
-import { DEMO_CODE, DEMO_TITLE, DEMO_TODAY, DEMO_META, DEMO_SYLLABUS, DEMO_FILES, DEMO_SYLLABI } from './demo-data.js?v=202612030742';
+import { esc, icon, LOGO, setupHeader, toast } from './ui.js?v=202612030818';
+import { parseICS, groupByCourse, daysBetween, fmtDate, classify } from './ics.js?v=202612030818';
+import { extractText, markParts } from './files.js?v=202612030818';
+import * as api from './api.js?v=202612030818';
+import { settings } from './api.js?v=202612030818';
+import { track, demoLink, invite } from './track.js?v=202612030818';
+import { DEMO_CODE, DEMO_TITLE, DEMO_TODAY, DEMO_META, DEMO_SYLLABUS, DEMO_FILES, DEMO_SYLLABI } from './demo-data.js?v=202612030818';
 
 const $app = document.getElementById('app');
 const VERSION = new URL(import.meta.url).searchParams.get('v') || 'dev';
@@ -1469,15 +1469,19 @@ function usageDiff(before) {
 }
 
 // ---------------- Settings ----------------
+function modelOptions(current) {
+  const list = api.MODELS.some((m) => m.id === current) ? api.MODELS : [...api.MODELS, { id: current, name: current, note: 'custom', price: null }];
+  return list.map((m) => `<option value="${esc(m.id)}" ${m.id === current ? 'selected' : ''}>${esc(m.name)}${m.price ? ` · $${m.price[0]}/$${m.price[1]}` : ` · ${esc(m.note)}`}</option>`).join('');
+}
 function settingsModal() {
   const bg = document.createElement('div'); bg.className = 'modalbg';
   bg.innerHTML = `<section class="modal" role="dialog" aria-modal="true" aria-labelledby="st">
     <div class="row" style="justify-content:space-between"><h2 id="st">Settings</h2><button class="btn sec iconbtn" data-close aria-label="Close">${icon('x')}</button></div>
     <label class="lbl" for="k">Anthropic API key</label><input id="k" class="field" type="password" autocomplete="off" placeholder="sk-ant-…" value="${esc(settings.key)}">
     <p class="mut" style="font-size:13px">Stored only in this browser and sent only to api.anthropic.com. Use a key with a spending limit, and remove it after the demo on shared machines.</p>
-    <div class="grid2"><div class="col" style="gap:6px"><label class="lbl" for="m1">Main model</label><input id="m1" class="field" value="${esc(settings.model)}"></div>
-      <div class="col" style="gap:6px"><label class="lbl" for="m2">Fast model</label><input id="m2" class="field" value="${esc(settings.fastModel)}"></div></div>
-    <p class="mut" style="font-size:13px">Main model: choosing the angle, writing lessons, reading syllabi. Fast model: reading lectures, checking lessons, grading, matching files.</p>
+    <div class="grid2"><div class="col" style="gap:6px"><label class="lbl" for="m1">Main model</label><select id="m1" class="field">${modelOptions(settings.model)}</select></div>
+      <div class="col" style="gap:6px"><label class="lbl" for="m2">Fast model</label><select id="m2" class="field">${modelOptions(settings.fastModel)}</select></div></div>
+    <p class="mut" style="font-size:13px">Prices are $ per million input / output tokens. Main model: choosing the angle, writing lessons, reading syllabi. Fast model: reading lectures, checking lessons, grading, matching files.</p>
     <div class="col" style="gap:6px"><label class="lbl" for="td">Demo "today"</label><input id="td" class="field" type="date" value="${esc(S.today)}"></div>
     <label class="row" style="font-weight:600"><input type="checkbox" id="dm" ${settings.demoMode ? 'checked' : ''} style="width:20px;height:20px"> Demo mode (Advanced Strategic Analysis preloaded, pre-built gaming lessons, no API calls)</label>
     <div class="row"><button class="btn pri" data-save>Save</button><button class="btn sec" data-test>Test key</button><span id="tmsg" class="mut" style="font-size:13px"></span></div>
