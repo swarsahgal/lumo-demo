@@ -1,8 +1,8 @@
-import { esc, icon, LOGO, setupHeader, toast } from './ui.js?v=202612021932';
-import { parseICS, groupByCourse, daysBetween, fmtDate } from './ics.js?v=202612021932';
-import { extractText } from './files.js?v=202612021932';
-import * as api from './api.js?v=202612021932';
-import { settings } from './api.js?v=202612021932';
+import { esc, icon, LOGO, setupHeader, toast } from './ui.js?v=202612022017';
+import { parseICS, groupByCourse, daysBetween, fmtDate } from './ics.js?v=202612022017';
+import { extractText } from './files.js?v=202612022017';
+import * as api from './api.js?v=202612022017';
+import { settings } from './api.js?v=202612022017';
 
 const $app = document.getElementById('app');
 const VERSION = new URL(import.meta.url).searchParams.get('v') || 'dev';
@@ -12,7 +12,7 @@ const XP = { item: 10, retry: 5, boss: 20, clear: 20 };
 const blank = () => ({
   view: 'landing', today: '2026-08-19', syllabi: {}, icsText: '', icsName: '', sampleCourses: null,
   courses: [], minutes: 20, materials: {}, interests: [], tone: 'Hype', formats: ['Read', 'Hands-on'],
-  courseTitles: {}, xp: 0, cleared: {}, cards: [], recentAngles: [], flags: [], selectedCourse: null, selectedNode: null,
+  courseTitles: {}, lessons: {}, xp: 0, cleared: {}, cards: [], recentAngles: [], flags: [], selectedCourse: null, selectedNode: null,
 });
 let S = load();
 let T = {}; // transient (not saved): drill-down, pipeline, lesson play state
@@ -272,12 +272,19 @@ function lessonPanel(n, hasMat) {
     ${isLesson ? `<ol class="list">${[['play', 'Hook'], ['book', 'Concept 1'], ['target', 'Concept 2'], ['tree', 'Concept 3'], ['trophy', 'Boss'], ['chest', 'Reward']].map(([i, t]) => `<li style="padding:8px 0;border:0">${icon(i, 16, i === 'trophy' || i === 'chest' ? '#FFC940' : '#7FA6FF')}<span class="mut" style="font-size:14px">${t}</span></li>`).join('')}</ol>
       ${hasMat ? '' : `<div class="note" style="font-size:13px">${icon('upload', 16, '#FFB547')}<span>No material for this course yet.</span></div>`}
       ${S.cleared[n.id] ? `<span class="ok" style="font-weight:700">${icon('check', 16)} Cleared</span>` : ''}
-      <button class="btn pri" data-act="startLesson" data-id="${esc(n.id)}" style="min-height:54px">${icon('play')}${S.cleared[n.id] ? 'Replay' : 'Start'}</button>`
+      ${cachedLesson(n.id) ? `<span class="mut" style="font-size:13px">${icon('check', 14, '#3BE08A')} Built ${esc(cachedLesson(n.id).angle.level)} · ${esc(cachedLesson(n.id).angle.lens)}. Opening it again uses no credits.</span>` : ''}
+      <button class="btn pri" data-act="startLesson" data-id="${esc(n.id)}" style="min-height:54px">${icon('play')}${cachedLesson(n.id)?.play ? 'Resume' : S.cleared[n.id] ? 'Replay' : cachedLesson(n.id) ? 'Open lesson' : 'Start'}</button>
+      ${cachedLesson(n.id) ? `<button class="btn sec sm" data-act="rebuild" data-id="${esc(n.id)}">Rebuild with fresh research (uses credits)</button>` : ''}`
       : `<p class="mut" style="font-size:14px">Clear the lessons before it to be ready. Lumo orders them for you.</p>`}
   </aside>`;
 }
 
 // ---------------- Pipeline ----------------
+// A fingerprint of the files a result was built from: if it matches, reuse the result.
+const sigOf = (files) => (files || []).map((f) => `${f.name}:${(f.text || '').length}`).join('|');
+const modeTag = () => (settings.demoMode ? 'demo' : 'live');
+function lessonSig(code, syllabusOnly) { return `${modeTag()}|${syllabusOnly ? 'syllabus-only' : sigOf(S.materials[code])}`; }
+function cachedLesson(id) { const c = (S.lessons || {})[id]; return c && c.lesson && c.lecture && c.angle ? c : null; }
 function currentNode() {
   for (const c of courseList()) for (const n of nodesFor(c)) if (n.id === T.nodeId) return n;
   return null;
@@ -287,10 +294,13 @@ function materialFor(code) {
   return { text: files.map((f) => `### ${f.name}\n${f.text}`).join('\n\n'), names: files.map((f) => f.name) };
 }
 function startLesson(id) {
-  T.nodeId = id;
+  T.nodeId = id; S.activeNode = id;
   const n = currentNode();
   if (!n) return;
-  if (!(S.materials[n.code] || []).length && !settings.demoMode) return lowDataModal(n);
+  const hasMat = (S.materials[n.code] || []).length > 0;
+  const c = cachedLesson(id);
+  if (!hasMat && c?.syllabusOnly && c.sig === lessonSig(n.code, true)) return beginPipeline(true);
+  if (!hasMat && !settings.demoMode) return lowDataModal(n);
   beginPipeline(false);
 }
 function lowDataModal(n) {
@@ -311,9 +321,16 @@ function lowDataModal(n) {
     if (ok) { bg.remove(); beginPipeline(false); } else bg.querySelector('#ldmsg').textContent = 'Could not read that file.';
   };
 }
-function beginPipeline(syllabusOnly) {
-  T.pipe = { syllabusOnly, steps: {}, log: [], error: null };
-  T.play = null;
+function beginPipeline(syllabusOnly, force = false) {
+  const n = currentNode();
+  const sig = lessonSig(n.code, syllabusOnly);
+  S.lessons ||= {};
+  let c = S.lessons[n.id];
+  if (force || !c || c.sig !== sig) c = S.lessons[n.id] = { sig, syllabusOnly, steps: {}, log: [], builtAt: new Date().toISOString() };
+  c.started = false; c.error = null; c.steps ||= {}; c.log = [];
+  T.pipe = c; T.play = null; T.swap = null;
+  if (c.lesson && c.verify) return go('concept');          // fully built before: no API calls
+  if (c.lecture) c.log.push('Picking up from the last saved step');
   go('building');
 }
 function buildingView() {
@@ -344,18 +361,18 @@ async function runPipeline() {
     if (!p.lecture) {
       set('read', 'run');
       p.lecture = await api.readLecture({ node: n, material: mat, onLog: plog });
-      p.nRead = `${p.lecture.objectives.length} concepts`;
+      p.nRead = `${p.lecture.objectives.length} concepts`; save();
     }
     set('read', 'done');
     if (!p.angle) {
       set('angle', 'run'); set('research', 'run');
       p.angle = await api.chooseAngle({ node: n, lecture: p.lecture, interests: S.interests, recent: S.recentAngles.slice(-3), onLog: plog });
-      p.nAngle = `${p.angle.level} · ${p.angle.lens}`; p.nResearch = `${(p.angle.fact_sheet || []).length} sourced facts`;
+      p.nAngle = `${p.angle.level} · ${p.angle.lens}`; p.nResearch = `${(p.angle.fact_sheet || []).length} sourced facts`; save();
     }
     p.steps.angle = 'done'; set('research', 'done');
     if (!p.lesson) {
       set('write', 'run');
-      p.lesson = await api.generateLesson({ node: n, lecture: p.lecture, angle: p.angle, tone: S.tone, onLog: plog });
+      p.lesson = await api.generateLesson({ node: n, lecture: p.lecture, angle: p.angle, tone: S.tone, onLog: plog }); save();
     }
     set('write', 'done');
   } catch (e) {
@@ -384,6 +401,7 @@ async function runPipeline() {
     set('verify', 'err');
   }
   if (p.syllabusOnly) p.lesson.syllabus_only = true;
+  save();
   setTimeout(() => go('concept'), 900);
 }
 
@@ -406,7 +424,8 @@ function conceptView() {
         ${p.verify?.unchecked ? `<div class="note" style="font-size:13px">${icon('alert', 16, '#FFB547')}<span>The independent check couldn't run this time, so this lesson hasn't been double-checked. Use "Original wording" if anything looks off.</span></div>` : p.verify && !p.verify.pass ? `<div class="note" style="font-size:13px">${icon('alert', 16, '#FFB547')}<span>The checker still flagged: ${esc((p.verify.blocking_failures || []).map((f) => f.claim || f.card).join('; '))}</span></div>` : ''}
       </aside>
     </div></main>
-  <footer class="footer"><span class="mut">${L.objectives.length} concepts · boss · about 8 minutes</span><button class="btn pri" data-act="play">${icon('play')}Start lesson</button></footer>`;
+  <footer class="footer"><div class="row"><span class="mut">${L.objectives.length} concepts · boss · about 8 minutes</span><button class="btn sec sm" data-act="rebuild" data-id="${esc(n.id)}">Rebuild (uses credits)</button></div>
+    <div class="row">${p.play ? `<button class="btn sec" data-act="play">Start over</button><button class="btn pri" data-act="resume">${icon('play')}Resume where you left off</button>` : `<button class="btn pri" data-act="play">${icon('play')}Start lesson</button>`}</div></footer>`;
 }
 
 // ---------------- Lesson player ----------------
@@ -419,11 +438,14 @@ function buildSequence(lesson) {
   (lesson.boss?.rounds || []).forEach((_, ri) => seq.push({ kind: 'boss', ri }));
   return seq;
 }
-function startPlay() {
+function startPlay(resume = false) {
   const L = T.pipe.lesson;
   const keep = new Set(T.pipe.lecture.objectives.map((o) => o.id));
   L.concepts = L.concepts.filter((c, i) => keep.has(c.id) || (!c.id && i < keep.size));
-  T.play = { seq: buildSequence(L), i: 0, sel: null, state: 'ask', hint: 0, xp: 0, showOrig: false };
+  const seq = buildSequence(L);
+  const saved = resume && T.pipe.play ? T.pipe.play : null;
+  T.play = { seq, i: saved ? Math.min(saved.i, seq.length - 1) : 0, sel: null, state: 'ask', hint: 0, xp: saved ? saved.xp : 0, showOrig: false };
+  T.pipe.play = { i: T.play.i, xp: T.play.xp }; save();
   go('lesson');
 }
 function pathHeader(L, P) {
@@ -513,11 +535,12 @@ function onNext() {
   const P = T.play;
   P.i++; P.sel = null; P.state = 'ask'; P.hint = 0; P.retried = false; P.showOrig = false;
   if (P.i >= P.seq.length) return finishLesson();
+  T.pipe.play = { i: P.i, xp: P.xp }; save();
   render(); window.scrollTo(0, 0);
 }
 function finishLesson() {
   const P = T.play; const L = T.pipe.lesson; const n = currentNode();
-  P.xp += XP.clear; S.xp += P.xp; S.cleared[n.id] = true;
+  P.xp += XP.clear; S.xp += P.xp; S.cleared[n.id] = true; T.pipe.play = null;
   S.cards.push({ name: L.reward.card_name, code: n.code, lesson: n.title });
   S.recentAngles.push({ level: T.pipe.angle.level, lens: T.pipe.angle.lens });
   save(); go('complete');
@@ -572,11 +595,15 @@ function otherInterests() {
   return S.interests.filter((p) => !p.map((x) => x.toLowerCase()).includes(used));
 }
 async function runSwap(path) {
+  const key = path.join('›').toLowerCase();
+  T.pipe.swaps ||= {};
+  if (T.pipe.swaps[key]) { T.swap = T.pipe.swaps[key]; return render(); }
   T.swap = { loading: true, log: 'Weighing ' + path.join(' › ') };
   render();
   try {
     const r = await api.swapTeachCard({ node: currentNode(), lecture: T.pipe.lecture, interestPath: path, recent: S.recentAngles.slice(-3), onLog: (m) => { T.swap.log = m; const el = document.querySelector('.spin + .mut'); if (el) el.textContent = m; } });
     T.swap = { card: r.card, angle: r.angle };
+    T.pipe.swaps[key] = T.swap; save();
   } catch (e) { T.swap = { error: e.message }; }
   render();
 }
@@ -600,9 +627,13 @@ async function runSemester() {
     let ok = 0; const failed = [];
     for (const c of withSyl) {
       try {
+        const sig = sigOf(S.syllabi[c.code]);
+        const prev = S.courses.find((x) => x.code === c.code);
+        if (prev && prev.sig === sig) { log(`${c.code}: already read (${prev.title || 'no title'}), no new credits used`); ok++; p.nSyl = `${ok} of ${withSyl.length}`; continue; }
         log(`Reading the ${c.code} syllabus`);
         const r = await api.readSyllabus(c.code, S.syllabi[c.code]);
-        S.courses = S.courses.filter((x) => x.code !== c.code).concat([{ code: c.code, ...r }]);
+        S.courses = S.courses.filter((x) => x.code !== c.code).concat([{ code: c.code, sig, ...r }]);
+        save();
         if (r.title && !(S.courseTitles || {})[c.code]) (S.courseTitles ||= {})[c.code] = r.title;
         log(`  ${c.code}: ${r.title || 'no title found'} · ${(r.topics || []).length} topics · ${(r.assessments || []).length} graded items`);
         ok++; p.nSyl = `${ok} of ${withSyl.length}`; render();
@@ -673,7 +704,7 @@ $app.addEventListener('click', async (e) => {
   if (a === 'start') return go('canvas');
   if (a === 'demo') { settings.demoMode = true; if (!S.icsText) await loadSample(); if (!S.interests.length) S.interests = [['Gaming', 'PC', 'Shooters', 'Looter shooters', 'Destiny 2'], ['Sports', 'Basketball', 'NBA']]; S.selectedCourse = 'TECHIE 5310'; return go('tree'); }
   if (a === 'go') { if (d.to === 'reading') T.semester = null; return go(d.to); }
-  if (a === 'rmSyl') { (S.syllabi[d.code] || []).splice(+d.i, 1); T.semester = null; save(); return render(); }
+  if (a === 'rmSyl') { (S.syllabi[d.code] || []).splice(+d.i, 1); S.courses = S.courses.filter((x) => x.code !== d.code); T.semester = null; save(); return render(); }
   if (a === 'sampleIcs') { await loadSample(); return render(); }
   if (a === 'minutes') { S.minutes = +d.m; save(); return render(); }
   if (a === 'rmMat') { S.materials[d.code].splice(+d.i, 1); save(); return render(); }
@@ -689,7 +720,9 @@ $app.addEventListener('click', async (e) => {
   if (a === 'startLesson') return startLesson(d.id);
   if (a === 'retryPipe') { T.pipe.started = false; T.pipe.error = null; plog('Retrying from the step that failed'); return render(); }
   if (a === 'rmObj') { T.pipe.lecture.objectives.splice(+d.i, 1); return render(); }
-  if (a === 'play') return startPlay();
+  if (a === 'play') return startPlay(false);
+  if (a === 'resume') return startPlay(true);
+  if (a === 'rebuild') { if (!confirm('Rebuild this lesson from scratch? This runs the research again and uses API credits.')) return; T.nodeId = d.id; S.activeNode = d.id; const n = currentNode(); const c = cachedLesson(d.id); return beginPipeline(c ? c.syllabusOnly && !(S.materials[n.code] || []).length : false, true); }
   if (a === 'next') return onNext();
   if (a === 'choose') { T.play.sel = +d.i; if (T.play.state === 'wrong') T.play.state = 'retry'; return render(); }
   if (a === 'check') return onCheck();
@@ -759,5 +792,20 @@ async function loadSample() {
   const [ics, courses] = await Promise.all([fetch('data/sample-fall-2026.ics').then((r) => r.text()), fetch('data/sample-courses.json').then((r) => r.json())]);
   S.icsText = ics; S.icsName = 'sample-fall-2026.ics'; S.sampleCourses = courses; T.semester = null; save();
 }
+
+// After a reload, reopen the lesson you were in from its saved copy (no API calls).
+(function restore() {
+  const lessonViews = ['building', 'concept', 'lesson', 'complete', 'swap'];
+  if (!lessonViews.includes(S.view)) return;
+  const id = S.activeNode; const c = id && (S.lessons || {})[id];
+  T.nodeId = id;
+  if (!c || !currentNode()) { S.view = 'tree'; return; }
+  c.started = false; c.error = null; c.steps ||= {}; c.log = [];
+  T.pipe = c;
+  if (!(c.lesson && c.verify)) { S.view = 'building'; c.log.push('Picking up from the last saved step'); return; }
+  if (S.view === 'lesson' && c.play) { startPlay(true); return; }
+  if (S.view === 'building' || S.view === 'lesson') S.view = 'concept';
+  if (S.view === 'complete') S.view = 'tree'; // the reward screen needs the finished run, which isn't saved
+})();
 
 render();

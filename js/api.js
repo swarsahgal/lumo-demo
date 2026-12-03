@@ -1,6 +1,6 @@
 // Claude API client and the Lumo lesson pipeline.
 // Calls go straight from the browser with the student's own key (demo only).
-import * as mock from './mock.js?v=202612021932';
+import * as mock from './mock.js?v=202612022017';
 
 const API = 'https://api.anthropic.com/v1/messages';
 const ruleCache = {};
