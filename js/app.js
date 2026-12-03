@@ -1,9 +1,9 @@
-import { esc, icon, LOGO, setupHeader, toast } from './ui.js?v=202612030358';
-import { parseICS, groupByCourse, daysBetween, fmtDate, classify } from './ics.js?v=202612030358';
-import { extractText, markParts } from './files.js?v=202612030358';
-import * as api from './api.js?v=202612030358';
-import { settings } from './api.js?v=202612030358';
-import { DEMO_CODE, DEMO_TITLE, DEMO_TODAY, DEMO_META, DEMO_SYLLABUS, DEMO_FILES, DEMO_SYLLABI } from './demo-data.js?v=202612030358';
+import { esc, icon, LOGO, setupHeader, toast } from './ui.js?v=202612030408';
+import { parseICS, groupByCourse, daysBetween, fmtDate, classify } from './ics.js?v=202612030408';
+import { extractText, markParts } from './files.js?v=202612030408';
+import * as api from './api.js?v=202612030408';
+import { settings } from './api.js?v=202612030408';
+import { DEMO_CODE, DEMO_TITLE, DEMO_TODAY, DEMO_META, DEMO_SYLLABUS, DEMO_FILES, DEMO_SYLLABI } from './demo-data.js?v=202612030408';
 
 const $app = document.getElementById('app');
 const VERSION = new URL(import.meta.url).searchParams.get('v') || 'dev';

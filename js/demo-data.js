@@ -121,7 +121,7 @@ function build(n, s) {
     fact_sheet: s.angle.facts.map(([text, source], i) => ({ id: `w${i + 1}`, entity: s.angle.entity, lens: 'the business', text, source_url: '', source_title: source, source_date: '', quote: '' })),
     avoid: s.angle.avoid || [],
   };
-  return { session: n, reads: s.reads, lecture, angle, lesson };
+  return { session: n, guide: s.guide, reads: s.reads, lecture, angle, lesson };
 }
 
 // ---------------- The lessons, one per session ----------------
@@ -136,6 +136,7 @@ const NIA = 'Niantic and Pokémon GO case (Ivey)';
 
 const SPECS = {
   1: {
+    guide: '01 Strategy & PVA through Nintendo',
     title: 'Strategy and the PVA, through Nintendo', card: 'The Five Questions', reads: ['Tesla deck, slides 10-15', 'Course intro deck, p. 4'],
     angle: { path: DEMO_INTERESTS[0], level: 'Nintendo', entity: 'Nintendo',
       why: "The Switch is a clear set of choices, including what Nintendo left out, so the PVA maps straight onto it.",
@@ -179,6 +180,7 @@ const SPECS = {
   },
 
   2: {
+    guide: '01 Strategy & PVA through Nintendo (evaluate on the three criteria; Lego principle: Take-Two)',
     title: 'Evaluating a strategy: the Wii and the Wii U', card: 'The Consistency Check', reads: ['Tesla deck, slides 18-21', 'Course intro deck, p. 4'],
     angle: { path: DEMO_INTERESTS[0], level: 'Nintendo', entity: 'Nintendo',
       why: 'The Wii and the Wii U are one company, one Mario, and opposite results: a clean test of consistency.',
@@ -221,12 +223,13 @@ const SPECS = {
   },
 
   3: {
+    guide: '02 Industry analysis through AAA publishing',
     title: 'Industry analysis through AAA publishing', card: 'The Specialty Escape', reads: ['CCS deck, slides 4-11 and 27'],
     angle: { path: DEMO_INTERESTS[1], level: 'Battle royale', entity: 'Epic Games and Take-Two',
       why: 'Battle royale went from new to everywhere in two years: a live example of rivalry and commoditization.',
       others: [['Nintendo', 'Nintendo', 'Used for the specialty side'], ['Roblox', 'Roblox', 'Fewer rivalry facts in the cases']],
-      facts: [["Netflix wrote that it competes with, and loses to, Fortnite more than HBO.", `${EPIC19}, p. 7`], ['Budgets above $250 million are now common for big games.', `${TT}, p. 3`], ["Bluehole's PUBG popularized battle royale in March 2017.", `${EPIC19}, p. 6`], ['EA launched Apex Legends, a free battle royale, in February 2019.', `${EPIC19}, p. 8`]] },
-    hook: ["From Netflix's letter to shareholders, quoted in the Epic case.", "Netflix says it competes with, and loses to, Fortnite more than HBO. Meanwhile, budgets for big games now pass $250 million.", 'So is gaming a good industry to be in?'],
+      facts: [["Netflix wrote that it competes with, and loses to, Fortnite more than HBO.", `${EPIC19}, p. 7`], ["Take-Two grew from an $850 million market cap in 2007 to close to $40 billion.", `${TT}, p. 4`], ['A franchise game with a $100 million budget five years ago might now cost closer to $200 million.', `${TT}, p. 3`], ['Spending on games grew to around $200 billion in 2020, then leveled off.', `${TT}, p. 3`], ["Bluehole's PUBG popularized battle royale in March 2017.", `${EPIC19}, p. 6`], ['EA launched Apex Legends, a free battle royale, in February 2019.', `${EPIC19}, p. 8`]] },
+    hook: ['Take-Two, publisher of GTA.', "Netflix says it competes with, and loses to, Fortnite more than HBO. Budgets keep doubling and spending has leveled off. Yet Take-Two grew from an $850 million company in 2007 to close to $40 billion.", 'How do you win in a bad industry?'],
     concepts: [
       concept('The Five Forces', 'CCS deck, slide 4', 'How attractive an industry is depends on five forces: rivalry, supplier power, buyer power, the threat of substitutes and barriers to entry.',
         ex('In games', 'parts', [tile('Rivalry', 'New games every week'), tile('Substitutes', 'Streaming competes for the same hours', '', 'This example'), tile('Supplier power', 'Engines, talent, platforms'), tile('Buyer power', 'Players with endless choice'), tile('Barriers to entry', 'Huge budgets for AAA games')]),
@@ -236,7 +239,7 @@ const SPECS = {
           'A substitute is a different product that meets the same need. Ask what else the buyer could do with that hour.',
           'For a cinema, a streaming service is a substitute: a different industry meeting the same need for a night of entertainment.')),
       concept('Fixed costs and rivalry', 'CCS deck, slide 11; ManageHC, slide 3', 'High fixed costs intensify rivalry: once the money is spent, every extra sale helps, so firms fight for volume.',
-        ex('In AAA publishing', 'steps', [tile('Budgets pass $250M', 'Mostly spent before launch'), tile('Extra copies are nearly free', 'The cost is already sunk'), tile('Pressure for volume', 'Sales, subscriptions, safe sequels')]),
+        ex('In AAA publishing', 'steps', [tile('Budgets double', 'Same franchise, five years apart', '$100M → $200M'), tile('Extra copies are nearly free', 'The cost is already sunk'), tile('Pressure for volume', 'Sales, subscriptions, safe sequels')]),
         'Big sunk budgets push publishers toward discounts and sequels they know will sell.',
         item('Why do large development budgets make rivalry fiercer among existing publishers?', ['Once the money is spent, every extra sale helps, so firms fight on price and volume', 'Every firm spends a lot, so they all calm down', 'They raise what players will pay'],
           'Sunk fixed costs make volume valuable, which drives price cuts and copycat launches.', 'Seeing fixed costs only as a barrier to entry.',
@@ -256,13 +259,14 @@ const SPECS = {
     ] },
     explain: { prompt: "Your CFO asks: 'Netflix calls us a threat and budgets keep rising. Is this a good industry, and how do we win in it?' Answer in your own words.", points: [
       ['Assess the industry with the Five Forces', 'uses the forces, such as rivalry and substitutes, to judge the industry', ['force', 'substitut', 'rival', 'supplier', 'buyer', 'entry'], 'Using the Five Forces, rivalry is intense with new games every week, and streaming services are substitutes for the same hours.'],
-      ['High fixed costs intensify rivalry', 'explains that big sunk budgets push firms to fight for volume', ['fixed', 'budget', 'sunk', 'volume', 'discount'], 'Budgets over $250 million are fixed costs, so once they are sunk every publisher fights for volume and discounts.'],
+      ['High fixed costs intensify rivalry', 'explains that big sunk budgets push firms to fight for volume', ['fixed', 'budget', 'sunk', 'volume', 'discount'], 'Budgets that double to $200 million are fixed costs, so once they are sunk every publisher fights for volume and discounts.'],
       ['Escape by specializing, not commoditizing', 'says to win by adding new or intangible attributes instead of competing on measurable ones and price', ['specialt', 'commodit', 'intangible', 'attribute', 'price'], 'Battle royale shows how fast a mode becomes a commodity, so we should specialize with intangible attributes that are hard to compare and keep price out of the centre.'],
     ] },
     can: ['Assess an industry with the Five Forces', 'Explain how fixed costs intensify rivalry', 'Tell commodities from specialties and how firms move between them'],
   },
 
   4: {
+    guide: '03 Consistency, complementarity & imitation',
     title: 'Complementarity and imitation', card: 'The Flip Test', reads: ['CCS deck, slides 17-19'],
     angle: { path: DEMO_INTERESTS[0], level: 'Nintendo', entity: 'Nintendo, Epic and Niantic',
       why: 'Nobody copied the Wii, but phones still beat it: the exact trade-off this session is about.',
@@ -305,6 +309,7 @@ const SPECS = {
   },
 
   5: {
+    guide: '01 Blue ocean = PVA + specializing the category (Nintendo)',
     title: 'The Columbus principle, through Nintendo', card: 'Change the World', reads: ['Course intro deck, pp. 4-8'],
     angle: { path: DEMO_INTERESTS[0], level: 'Nintendo', entity: 'Nintendo',
       why: "Nintendo didn't like the console arms race, so it changed the factors behind it.",
@@ -347,6 +352,7 @@ const SPECS = {
   },
 
   6: {
+    guide: '04 The value stick through Roblox, Steam & Game Pass',
     title: 'The value stick, through game stores', card: 'The Value Stick', reads: ['Value Stick deck, slides 15-16', 'Value Stick deck, Uber slides'],
     angle: { path: DEMO_INTERESTS[2], level: 'Game stores', entity: 'Steam, Epic and Game Pass',
       why: 'Steam vs the Epic Store is the Uber story in games: a platform in the middle deciding who keeps the value.',
@@ -390,16 +396,17 @@ const SPECS = {
   },
 
   7: {
+    guide: '05 Creating value: WTP through games',
     title: 'Creating value: what players will pay for', card: 'The Bliss Frontier', reads: ['Create Value deck, slides 9-15'],
     angle: { path: DEMO_INTERESTS[2], level: 'Roblox', entity: 'Roblox and Nintendo',
       why: "People spend real money on a virtual bag with no gameplay use: the clearest puzzle about willingness to pay.",
       others: [['Fortnite', 'Epic Games', 'Used for need bundling'], ['Nintendo', 'Nintendo', 'Used for product-need fit']],
-      facts: [["Roblox's leadership calls it the last bastion of free play for kids.", `${RBX}, p. 4`], ['A Gucci bag sold on Roblox for 475 Robux (about $6) and resold for 350,000 Robux (about $4,115).', `${RBX}, p. 8`], ['About 10 million people attended the Marshmello concert in Fortnite.', `${EPIC19}, p. 14`], ['Nintendo studied card players in retirement homes when designing the Wii.', `${NIN}, p. 6`]] },
+      facts: [["Roblox's leadership calls it the last bastion of free play for kids.", `${RBX}, p. 4`], ['Smartphones offered free, casual games anywhere, and the DS and Wii lost their appeal.', `${NIN}`], ['A Gucci bag sold on Roblox for 475 Robux (about $6) and resold for 350,000 Robux (about $4,115).', `${RBX}, p. 8`], ['About 10 million people attended the Marshmello concert in Fortnite.', `${EPIC19}, p. 14`], ['Nintendo studied card players in retirement homes when designing the Wii.', `${NIN}, p. 6`]] },
     hook: ['Inside Roblox.', 'A virtual Gucci bag sold for about $6, then resold for about $4,115. It does nothing in any game.', 'What makes players willing to pay for that?'],
     concepts: [
       concept('WTP and added value', 'Create Value deck, slide 9', 'WTP depends on added value: how much better off the buyer is with the product than with the next best alternative.',
-        ex('In Roblox', 'single', [tile('Roblox for a kid', 'Where they play and hang out on their own terms, which a single-player game does not offer')]),
-        'Buyers value the whole offering against their next best option, not the product alone.',
+        ex("In Nintendo's handhelds", 'compare', [tile('Before smartphones', 'The DS was the easy, casual way to play on the go', '', 'High added value'), tile('After smartphones', 'Free, casual games on a phone became the next best option', 'WTP collapsed')]),
+        'When the next best option gets better, WTP falls even if your product has not changed.',
         item("Which best describes a player's WTP for a game?", ['The most they would pay rather than go without, compared with their next best option', 'The price on the store page', 'What the game cost to make'],
           'WTP is set by the buyer, against their alternatives, not by the price tag.', 'Confusing WTP with the price paid.',
           'Ask: what would this player do without it, and how much worse off would they be?',
@@ -432,6 +439,7 @@ const SPECS = {
   },
 
   8: {
+    guide: '06 Complements: gaming is built on them',
     title: 'Complements: gaming is built on them', card: 'The Complement Play', reads: ['Complement Strategy deck, slides 5-14'],
     angle: { path: DEMO_INTERESTS[1], level: 'Call of Duty and Unreal', entity: 'Activision, Sony and Epic',
       why: "Microsoft buying the maker of Call of Duty is the Intel story in reverse: a key complement changing hands.",
@@ -474,6 +482,7 @@ const SPECS = {
   },
 
   10: {
+    guide: '07 Vertical competition: Epic vs Apple',
     title: 'Vertical competition: Epic vs Apple', card: 'Who Misses Me?', reads: ['VertComp deck, slides 1-25'],
     angle: { path: DEMO_INTERESTS[1], level: 'Fortnite', entity: 'Epic Games and Apple',
       why: "Epic's fight with Apple over the 30% cut is vertical competition played out in court.",
@@ -516,15 +525,16 @@ const SPECS = {
   },
 
   11: {
+    guide: '08 Horizontal competition (Pathways 1 and 2)',
     title: 'Horizontal competition: the console war', card: 'The Efficiency Frontier', reads: ['ManageHC deck, slides 3-14'],
     angle: { path: DEMO_INTERESTS[0], level: 'Consoles', entity: 'Nintendo, Sony and Microsoft',
       why: 'Sony and Nintendo both win, with different buyers: the efficiency frontier in one picture.',
       others: [['Call of Duty', 'Activision', 'Used for consolidation'], ['GTA', 'Take-Two', 'Saved for scale']],
-      facts: [['The Wii U sold 13.5 million units.', `${NIN}, p. 10`], ['Analysts concluded that Nintendo was mostly competing against itself.', `${NIN}, p. 15`], ['Microsoft had about $130 billion in cash when it bid for Activision.', `${MSA}, p. 2`], ['GTA V sold about 215 million copies.', `${TT}, p. 5`]] },
+      facts: [['The Wii U sold 13.5 million units.', `${NIN}, p. 10`], ['Analysts concluded that Nintendo was mostly competing against itself.', `${NIN}, p. 15`], ['Rivals will not want to launch near GTA VI, which will suck up a lot of the air in the market.', `${TT}, p. 12`], ['Microsoft had about $130 billion in cash when it bid for Activision.', `${MSA}, p. 2`], ['GTA V sold about 215 million copies.', `${TT}, p. 5`]] },
     hook: ['The console war.', "PlayStation keeps winning core gamers. Nintendo's Switch wins casual players and families.", 'Can two rivals both have a competitive advantage?'],
     concepts: [
       concept('Pathway 1: avoid rivalry', 'ManageHC deck, slide 3', 'Pathway 1 reduces rivalry by acting on its causes: consolidate the industry, or compete on attributes that are hard to measure.',
-        ex('In games', 'parts', [tile('Consolidate', 'Microsoft–Activision, Take-Two–Zynga'), tile('Leave the commodity fight', "Nintendo's casual-player consoles")]),
+        ex('In games', 'parts', [tile('Consolidate', 'Microsoft–Activision, Take-Two–Zynga'), tile('Leave the commodity fight', "Nintendo's casual-player consoles"), tile('Pick your timing', "Rivals avoid launching near GTA VI")]),
         'If the industry structure causes the fight, change the structure.',
         item('Microsoft buying Activision reduces the number of big publishers. Which pathway is that?', ['Pathway 1: reduce rivalry by consolidating', 'Pathway 2: build a cost advantage', 'Neither'],
           'Fewer, bigger firms is one way to act on the cause of rivalry.', 'Thinking every deal is about cost advantage.',
@@ -558,11 +568,12 @@ const SPECS = {
   },
 
   12: {
+    guide: '08 Horizontal competition (scale, MES, scale vs experience)',
     title: 'Economies of scale, through GTA', card: 'Minimum Efficient Scale', reads: ['ManageHC deck, slides 19-25'],
     angle: { path: DEMO_INTERESTS[1], level: 'Grand Theft Auto', entity: 'Take-Two and Rockstar',
       why: 'A game that costs hundreds of millions and still prints money is the Coors scale story in games.',
       others: [['Fortnite', 'Epic Games', 'Free-to-play muddies per-copy costs'], ['Call of Duty', 'Activision', 'Used for X-efficiency']],
-      facts: [['GTA V sold about 215 million copies.', `${TT}, p. 5`], ['Budgets above $250 million are now common for big games.', `${TT}, p. 3`], ["Take-Two's CEO describes the goal as more hits and fewer flops.", `${TT}, p. 4`], ["Take-Two's CEO said the math might support a $150 price for GTA VI, but players would revolt.", `${TT}, p. 11`]] },
+      facts: [['GTA V sold about 215 million copies.', `${TT}, p. 5`], ['Budgets above $250 million are now common for big games.', `${TT}, p. 3`], ['Analysts see a widening gap between the haves and the have-nots among publishers.', `${TT}, p. 3`], ["Zynga's Gibeau: a team moving to a new genre might as well light its money on fire for a cycle or two.", `${TT}, p. 10`], ["Take-Two's CEO describes the goal as more hits and fewer flops.", `${TT}, p. 4`], ["Take-Two's CEO said the math might support a $150 price for GTA VI, but players would revolt.", `${TT}, p. 11`]] },
     hook: ['Rockstar Games.', 'GTA V has sold about 215 million copies. Budgets above $250 million are now common for big games.', 'How can something that expensive be one of the most profitable products ever made?'],
     concepts: [
       concept('Economies of scale', 'ManageHC deck, slide 20', 'Economies of scale: unit costs fall as volume grows, TC(2x) < 2·TC(x), often because fixed costs are spread over more units.',
@@ -574,16 +585,16 @@ const SPECS = {
           'A $50M stadium used for 100 events costs $500K per event; for 1,000 events, $50K.',
           [{ label: '10M copies', segments: [{ label: '$20 each', value: 20, kind: 'cost' }] }, { label: '100M copies', segments: [{ label: '$2', value: 2, kind: 'cost' }, { label: '', value: 18, kind: 'neutral' }] }])),
       concept('Minimum efficient scale', 'ManageHC deck, slide 19', 'Minimum efficient scale (MES) is the volume where unit costs stop falling much; market size divided by MES suggests how many firms an industry can support.',
-        ex('In AAA publishing', 'steps', [tile('Budgets rise', 'Each big game costs more'), tile('MES rises', 'More copies needed to break even'), tile('Fewer publishers fit', 'Consolidation')]),
+        ex('In AAA publishing', 'steps', [tile('Budgets rise', 'Each big game costs more'), tile('MES rises', 'More copies needed to break even'), tile('Fewer publishers fit', 'A widening gap between haves and have-nots')]),
         'Rising AAA budgets predict consolidation, while cheap mobile games can support thousands of studios.',
         item('If AAA budgets keep rising, what does MES logic predict?', ['Fewer AAA publishers', 'More AAA publishers', 'No change'],
           'Higher MES means the market fits fewer efficient-size firms.', 'Thinking bigger budgets bring in more firms.',
           'Number of firms ≈ market size ÷ MES. If MES rises and the market does not, the number falls.',
           'If a brewery must sell 10M barrels to be efficient and the market is 50M, about five breweries fit.')),
       concept('Scale vs experience', 'ManageHC deck, slide 25', 'Scale is a per-period advantage any entrant at the right size can match; experience is cumulative and, if it stays inside the firm, gives an edge even over an entrant at the same scale.',
-        ex('Against a rich newcomer', 'compare', [tile('Scale', 'Matched by spending the same budget'), tile('Experience', 'Years of learning that cannot be bought at once', '', 'Harder to match')]),
-        "That's why money alone rarely beats a long-running studio.",
-        item("A rich newcomer matches Rockstar's budget. Which advantage can it NOT match right away?", ["Rockstar's accumulated experience", "Rockstar's scale", 'Neither'],
+        ex('Zynga vs a rich newcomer', 'compare', [tile('Scale', 'A newcomer matches it by spending the same budget'), tile('Experience', "Years of tested playbooks: a team new to a genre 'might as well light your money on fire'", '', 'Harder to match')]),
+        "That's why money alone rarely beats a studio that has been learning for years.",
+        item("A rich newcomer matches Zynga's mobile marketing budget. Which advantage can it NOT match right away?", ["Zynga's accumulated experience", "Zynga's scale", 'Neither'],
           'Scale can be bought in one period; experience builds up over many.', 'Treating scale and experience as the same thing.',
           'Ask whether the edge comes from size this year (scale) or from everything learned so far (experience).',
           'A new airline can buy as many planes as a rival, but not its decades of route and crew know-how.')),
@@ -595,30 +606,31 @@ const SPECS = {
     explain: { prompt: "A new investor asks: 'Why do only a few publishers make games like GTA, and why can't a rich newcomer just do the same?' Explain in your own words.", points: [
       ['Fixed costs spread over volume', 'explains that spreading a big fixed cost over many copies lowers the cost per copy', ['fixed', 'spread', 'per copy', 'volume', 'scale'], "Big games are almost all fixed cost, so economies of scale come from spreading that cost over huge volume: GTA V's 215 million copies make the cost per copy small."],
       ['Rising MES means fewer firms fit', 'links rising minimum efficient scale to fewer publishers', ['mes', 'minimum efficient', 'few', 'number of firms', 'consolidat'], 'As budgets rise, minimum efficient scale rises too, so the market supports only a few publishers.'],
-      ['Experience is cumulative and harder to copy than scale', 'says scale can be bought but experience builds over time', ['experience', 'cumulative', 'learning', 'years', 'know-how'], "A rich newcomer can match the scale with money, but not the experience: that's cumulative learning built over years."],
+      ['Experience is cumulative and harder to copy than scale', 'says scale can be bought but experience builds over time', ['experience', 'cumulative', 'learning', 'years', 'know-how'], "A rich newcomer can match the scale with money, but not the experience: like Zynga's playbooks, that's cumulative learning built over years."],
     ] },
     can: ['Explain economies of scale through fixed-cost spreading', 'Use MES to predict how many firms an industry supports', 'Tell scale advantages from experience advantages'],
   },
 
   13: {
+    guide: '08 Horizontal competition (preemption, X-efficiency, scope)',
     title: 'Competitive advantage beyond size', card: 'The Launch Window', reads: ['ManageHC deck, slides 6 and 32', 'Syllabus: Airborne Express'],
-    angle: { path: DEMO_INTERESTS[1], level: 'Big game launches', entity: 'Rockstar, Activision and Microsoft',
+    angle: { path: DEMO_INTERESTS[1], level: 'GTA VI', entity: 'Take-Two, Activision and Microsoft',
       why: "Like Airborne Express against bigger rivals, game publishers win on more than size: timing, organization and shared assets.",
       others: [['Nintendo', 'Nintendo', 'Covered in earlier sessions'], ['Roblox', 'Roblox', 'Fewer advantage facts in the case']],
-      facts: [['GTA V sold about 215 million copies.', `${TT}, p. 5`], ['Microsoft had about $130 billion in cash when it bid for Activision.', `${MSA}, p. 2`], ['Epic charges a 5% royalty on Unreal games, which are used well beyond games.', `${EPIC19}, p. 6`]] },
-    hook: ['The release calendar.', 'When a giant game sets its release date, other publishers quietly move their launches away from it.', "Why does one firm's spending change everyone else's plans?"],
+      facts: [['Rivals will not want to launch near GTA VI, which will suck up a lot of the air in the market.', `${TT}, p. 12`], ['Kotick organized Call of Duty so three games were in development at a time, bringing a new release every year.', `${MSA}, p. 5`], ['GTA V sold about 215 million copies.', `${TT}, p. 5`], ['Epic charges a 5% royalty on Unreal games, which are used well beyond games.', `${EPIC19}, p. 6`]] },
+    hook: ['Take-Two, before GTA VI.', "Take-Two's team says rivals won't want to launch anywhere near GTA VI: it 'will suck up a lot of the air in the market'.", "Why does one firm's spending change everyone else's plans?"],
     concepts: [
       concept('Preemptive investment', 'ManageHC deck, slide 32', "Preemptive investment: moving early to block a key resource, or sinking a large cost that changes rivals' incentives to enter.",
-        ex('In a big launch', 'steps', [tile('Sink a huge, game-specific budget', 'It cannot be redeployed'), tile('The launch becomes certain', 'No turning back'), tile('Rivals avoid that window', 'They plan around it')]),
+        ex('In GTA VI', 'steps', [tile('Sink a huge, game-specific budget', 'It cannot be redeployed'), tile('The launch becomes certain', 'No turning back'), tile('Rivals avoid that window', "'GTA VI will suck up a lot of the air'")]),
         'The threat works only if the assets are specialized: money that could be spent elsewhere scares no one.',
         item('Why does a sunk, game-specific budget scare rivals more than cash in the bank?', ["It can't be redeployed, so the launch is certain", 'Cash is worth less', "Rivals can't see cash"],
           'A sunk, specialized investment is a credible commitment.', 'Thinking any big number deters rivals.',
           'Ask whether the firm could back out. If it can, the threat is not credible.',
           'A chip maker that has already built a specialized plant will produce, so rivals hold off on building one.')),
       concept('X-efficiency', 'ManageHC deck, slide 6', 'X-efficiency: running the same activities better than rivals, an advantage that comes from organization rather than size.',
-        ex('In Call of Duty', 'single', [tile('Three studios on staggered cycles', 'So a new Call of Duty ships every year instead of every few years')]),
+        ex('In Call of Duty', 'single', [tile('Three games in development at a time', 'So a new Call of Duty ships every year')]),
         'How a firm is organized can be as hard to copy as its size.',
-        item('Activision staggered three studios so Call of Duty ships every year. Which source of advantage is that?', ['X-efficiency', 'Economies of scale', 'Preemption'],
+        item('Activision kept three Call of Duty games in development at a time so one ships every year. Which source of advantage is that?', ['X-efficiency', 'Economies of scale', 'Preemption'],
           'It is about running the work better, not doing more of it.', 'Calling every advantage scale.',
           'Ask whether the edge comes from size, sharing, timing or simply doing the same work better.',
           'An airline that turns planes around faster at the gate gets more flights from the same fleet.')),
@@ -630,13 +642,13 @@ const SPECS = {
           'Different products sharing one asset: scope. More units of one product: scale.',
           'A delivery network that carries both letters and parcels shares trucks and routes: scope.')),
     ],
-    boss: { name: 'The Launch Window', setup: "You run a rival publisher. A giant release lands next fall.", rounds: [
-      ['The giant release has a sunk, game-specific budget behind it. Your best move?', ['Shift your launch away from that window', 'Launch the same week', 'Cut your budget to zero', 'Ignore it'], 'A credible, sunk commitment makes it rational to avoid the head-on clash.'],
+    boss: { name: 'The Launch Window', setup: 'You run a rival publisher. GTA VI lands next fall.', rounds: [
+      ['GTA VI has a sunk, game-specific budget behind it. Your best move?', ['Shift your launch away from that window', 'Launch the same week', 'Cut your budget to zero', 'Ignore it'], 'A credible, sunk commitment makes it rational to avoid the head-on clash.'],
       ['Microsoft runs business cloud and game streaming on the same data centers. Its advantage there is…', ['Scope', 'Scale', 'X-efficiency', 'Experience'], 'Two different products share one asset.'],
     ] },
     explain: { prompt: "Your board asks: 'We're not the biggest publisher. Where could our competitive advantage come from?' Explain in your own words, with examples.", points: [
       ['Preemption: commit early with specialized investment', 'explains preemption as moving early or sinking a specific cost that deters rivals', ['preempt', 'sunk', 'move early', 'commit', 'block'], 'Preemption: move early or sink a specific investment that commits us, so rivals avoid our space.'],
-      ['X-efficiency: run the same activities better', 'describes doing the same work better than rivals', ['x-efficien', 'better than', 'organiz', 'run our'], 'X-efficiency: run our studios better than rivals, like Activision staggering three Call of Duty teams.'],
+      ['X-efficiency: run the same activities better', 'describes doing the same work better than rivals', ['x-efficien', 'better than', 'organiz', 'run our'], 'X-efficiency: run our studios better than rivals, like Activision keeping three Call of Duty games in development so one ships every year.'],
       ['Scope: share assets across different products', 'explains sharing an asset across different products', ['scope', 'share', 'different products', 'data center'], 'And economies of scope: share assets across different products, like Microsoft running cloud and game streaming on the same data centers.'],
     ] },
     can: ['Explain how a credible preemptive investment deters rivals', 'Recognize X-efficiency as a source of advantage', 'Tell economies of scope from economies of scale'],

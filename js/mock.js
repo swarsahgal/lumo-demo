@@ -1,6 +1,6 @@
 // Demo mode: canned agent output so the demo runs with no key or network (stage backup).
 // The pre-built lesson is TECHIE 5310 Strategy (1) through Destiny 2 · the business.
-import { premade, reviewLesson, LIBRARY } from './demo-data.js?v=202612030358';
+import { premade, reviewLesson, LIBRARY } from './demo-data.js?v=202612030408';
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // NBAY 5975 (Advanced Strategic Analysis) has a pre-made gaming lesson for every session, and
@@ -98,7 +98,7 @@ export async function chooseAngle(force, node, onLog, interests = []) {
     const gaming = mine.find(isGaming);
     if (gaming) A.interest_path = gaming;
     A.candidates = A.candidates.concat(mine.filter((x) => !isGaming(x)).map((x) => ({ level: x[x.length - 1], entity: x[x.length - 1], lens: 'the business', fit: 2, grounding: 1, specificity: 3, variety: 5, kept: false, note: 'No source in your library covers it for this concept' })));
-    await log(onLog, `Searching your Business of Gaming library (${LIBRARY.length} cases and articles)`, 600);
+    if (p.guide) await log(onLog, `Following your study guide "Strategy, Player One" · ${p.guide}`, 500);
     for (const c of A.candidates) await log(onLog, `${c.kept ? 'Kept' : 'Weighed'}: ${c.level} · ${c.lens}${c.note ? ` (${c.note})` : ''}`, 300);
     for (const src of [...new Set(A.fact_sheet.map((f) => f.source_title.replace(/, pp?\. .*$/, '')))]) await log(onLog, `Reading ${src}`, 350);
     await log(onLog, `${A.fact_sheet.length} sourced facts for the lesson`, 200);
