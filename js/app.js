@@ -1,10 +1,10 @@
-import { esc, icon, LOGO, setupHeader, toast } from './ui.js?v=202612030603';
-import { parseICS, groupByCourse, daysBetween, fmtDate, classify } from './ics.js?v=202612030603';
-import { extractText, markParts } from './files.js?v=202612030603';
-import * as api from './api.js?v=202612030603';
-import { settings } from './api.js?v=202612030603';
-import { track, demoLink } from './track.js?v=202612030603';
-import { DEMO_CODE, DEMO_TITLE, DEMO_TODAY, DEMO_META, DEMO_SYLLABUS, DEMO_FILES, DEMO_SYLLABI } from './demo-data.js?v=202612030603';
+import { esc, icon, LOGO, setupHeader, toast } from './ui.js?v=202612030605';
+import { parseICS, groupByCourse, daysBetween, fmtDate, classify } from './ics.js?v=202612030605';
+import { extractText, markParts } from './files.js?v=202612030605';
+import * as api from './api.js?v=202612030605';
+import { settings } from './api.js?v=202612030605';
+import { track, demoLink, invite } from './track.js?v=202612030605';
+import { DEMO_CODE, DEMO_TITLE, DEMO_TODAY, DEMO_META, DEMO_SYLLABUS, DEMO_FILES, DEMO_SYLLABI } from './demo-data.js?v=202612030605';
 
 const $app = document.getElementById('app');
 const VERSION = new URL(import.meta.url).searchParams.get('v') || 'dev';
@@ -891,7 +891,7 @@ function plog(msg) {
 // Each step keeps its result, so "Try again" resumes from the step that failed.
 async function runPipeline() {
   const p = T.pipe; p.started = true; p.error = null;
-  const usageBefore = api.usage();
+  const usageBefore = api.usage(); const t0 = Date.now();
   const n = currentNode();
   const set = (k, v) => { p.steps[k] = v; render(); };
   let mat = { text: '' };
@@ -955,7 +955,7 @@ async function runPipeline() {
     plog(`Cost of this build: ${money(total)} (${spent.map(([k, c]) => `${k} ${money(c)}`).join(' · ')})`);
     console.info('[Lumo usage] lesson build', Object.fromEntries(spent));
   }
-  track('lesson_built', { node: n.id, cost: +spent.reduce((t, [, c]) => t + c, 0).toFixed(4), steps: Object.fromEntries(spent), syllabusOnly: !!p.syllabusOnly, verified: !!p.verify?.pass });
+  track('lesson_built', { node: n.id, seconds: Math.round((Date.now() - t0) / 1000), cost: +spent.reduce((t, [, c]) => t + c, 0).toFixed(4), steps: Object.fromEntries(spent), syllabusOnly: !!p.syllabusOnly, verified: !!p.verify?.pass });
   save();
   setTimeout(() => go('concept'), spent.length ? 2500 : 900);
 }
@@ -1630,6 +1630,21 @@ async function loadSample() {
   const [ics, courses] = await Promise.all([fetch('data/sample-fall-2026.ics').then((r) => r.text()), fetch('data/sample-courses.json').then((r) => r.json())]);
   S.icsText = ics; S.icsName = 'sample-fall-2026.ics'; S.sampleCourses = courses; T.semester = null; save();
 }
+
+// Experiment invite links. The browser owner's own semester is set aside the first time a
+// participant link opens, and each new participant starts clean; the API key is kept.
+(function inviteLinks() {
+  if (invite.fresh) {
+    if (localStorage.getItem('lumo.ownstate') === null) localStorage.setItem('lumo.ownstate', localStorage.getItem('lumo.state') || '');
+    S = blank(); save();
+  }
+  if (invite.live) settings.demoMode = false;
+  if (invite.off && localStorage.getItem('lumo.ownstate') !== null) {
+    const own = localStorage.getItem('lumo.ownstate'); localStorage.removeItem('lumo.ownstate');
+    if (own) localStorage.setItem('lumo.state', own); else localStorage.removeItem('lumo.state');
+    S = load();
+  }
+})();
 
 // After a reload, reopen the lesson you were in from its saved copy (no API calls).
 (function restore() {
