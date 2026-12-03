@@ -1,6 +1,6 @@
 // Claude API client and the Lumo lesson pipeline.
 // Calls go straight from the browser with the student's own key (demo only).
-import * as mock from './mock.js?v=202612022349';
+import * as mock from './mock.js?v=202612030001';
 
 const API = 'https://api.anthropic.com/v1/messages';
 const ruleCache = {};
@@ -35,11 +35,45 @@ async function rules(...names) {
   return parts.join('\n\n---\n\n');
 }
 
-async function callClaude({ system, user, model, maxTokens = 4096, webSearch = 0, onLog }) {
+// ---------- Usage per pipeline step ----------
+// Prices in $ per million tokens (input, output, cache read, cache write). Web search is $10 per 1,000.
+// Search results come back as input tokens, so they show up under the step's input cost too.
+const PRICES = {
+  'claude-sonnet-5-5': [2, 10, 0.10, 2.5],
+  'claude-haiku-5-5': [0.10, 0.50, 0.01, 0.125],
+};
+const SEARCH_PRICE = 0.01;
+
+export function usage() { try { return JSON.parse(store('lumo.usage') || '{}'); } catch { return {}; } }
+export function resetUsage() { store('lumo.usage', null); }
+
+function recordUsage(step, model, u) {
+  if (!u) return;
+  const p = PRICES[model] || PRICES['claude-sonnet-5-5'];
+  const row = {
+    calls: 1,
+    input: u.input_tokens || 0,
+    output: u.output_tokens || 0,
+    cacheRead: u.cache_read_input_tokens || 0,
+    cacheWrite: u.cache_creation_input_tokens || 0,
+    searches: u.server_tool_use?.web_search_requests || 0,
+  };
+  row.cost = (row.input * p[0] + row.output * p[1] + row.cacheRead * p[2] + row.cacheWrite * p[3]) / 1e6 + row.searches * SEARCH_PRICE;
+  const all = usage();
+  all.since ||= new Date().toISOString();
+  all.steps ||= {};
+  const t = (all.steps[step] ||= { calls: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, searches: 0, cost: 0 });
+  for (const k of Object.keys(row)) t[k] += row[k];
+  store('lumo.usage', JSON.stringify(all));
+  console.info(`[Lumo usage] ${step} · ${model} · ${row.input} in · ${row.output} out · ${row.searches} searches · $${row.cost.toFixed(4)}`);
+}
+
+async function callClaude({ system, user, model, maxTokens = 4096, webSearch = 0, onLog, step = 'Other' }) {
   if (!settings.key) throw new Error('Add your Anthropic API key in Settings first.');
   const tools = webSearch ? [{ type: 'web_search_20250305', name: 'web_search', max_uses: webSearch }] : undefined;
   let messages = [{ role: 'user', content: user }];
   const allContent = [];
+  const useModel = model || settings.model;
   for (let turn = 0; turn < 4; turn++) {
     const res = await fetch(API, {
       method: 'POST',
@@ -49,7 +83,7 @@ async function callClaude({ system, user, model, maxTokens = 4096, webSearch = 0
         'anthropic-version': '2023-06-01',
         'anthropic-dangerous-direct-browser-access': 'true',
       },
-      body: JSON.stringify({ model: model || settings.model, max_tokens: maxTokens, system, messages, tools }),
+      body: JSON.stringify({ model: useModel, max_tokens: maxTokens, system, messages, tools }),
     });
     if (!res.ok) {
       let msg = `API error ${res.status}`;
@@ -57,6 +91,7 @@ async function callClaude({ system, user, model, maxTokens = 4096, webSearch = 0
       throw new Error(msg);
     }
     const data = await res.json();
+    recordUsage(step, useModel, data.usage);
     for (const b of data.content) {
       allContent.push(b);
       if (b.type === 'server_tool_use' && b.name === 'web_search' && onLog) onLog(`Searching: ${b.input?.query || ''}`);
@@ -90,6 +125,7 @@ const JSON_ONLY = '\n\nReply with ONLY the JSON object. No prose before or after
 // Ask for JSON; if the reply isn't valid JSON, retry once with a stricter instruction,
 // then once more on the main model if a faster model was used.
 async function ask(step, opts) {
+  opts = { step: opts.usageStep || step, ...opts };
   const attempts = [
     { ...opts, user: opts.user + JSON_ONLY },
     { ...opts, user: opts.user + JSON_ONLY + '\nYour previous reply could not be parsed as JSON. Start your reply with { and end it with }.', maxTokens: Math.max(opts.maxTokens || 0, 1500) },
@@ -130,7 +166,7 @@ ${docs}
 Return JSON only:
 {"title": "the course title as the syllabus states it", "topics": [{"week": "1", "title": "topic", "page": "p. 2"}], "assessments": [{"name": "", "date": "", "weight": "", "page": ""}]}
 Use only what the syllabus says. Leave unknown fields empty.`;
-  return ask(`Reading the ${code} syllabus`, { system, user, maxTokens: 6000 });
+  return ask(`Reading the ${code} syllabus`, { system, user, maxTokens: 6000, usageStep: 'Reading syllabi' });
 }
 
 // ---------- Lesson pipeline ----------
@@ -196,10 +232,10 @@ ${fixes ? 'The checker failed these items; fix them and keep everything else: ' 
 One concept entry per objective, 1-2 practice items each, a boss with 2-3 rounds. "bars" are for a visual reframe: use them when the concept has quantities, otherwise return an empty list and put the reframe in "explain".
 Return JSON only in this shape:
 ${LESSON_SCHEMA}`;
-  return ask('Writing the lesson', { system, user, maxTokens: 12000 });
+  return ask('Writing the lesson', { system, user, maxTokens: 12000, usageStep: fixes ? 'Writing the lesson (fix round)' : 'Writing the lesson' });
 }
 
-export async function verifyLesson({ lecture, angle, lesson, material, onLog }) {
+export async function verifyLesson({ lecture, angle, lesson, material, onLog, recheck }) {
   if (settings.demoMode) return { pass: true, blocking_failures: [], warnings: [] };
   const system = await rules('00-core', 'verification', 'fidelity');
   onLog?.('Independent check: course facts and world facts');
@@ -209,7 +245,7 @@ Fact sheet: ${JSON.stringify(angle.fact_sheet)}
 Avoid list: ${JSON.stringify(angle.avoid)}
 Lesson to check: ${JSON.stringify(lesson)}
 Return JSON only: {"pass": true, "blocking_failures": [{"card": "", "check": 0, "claim": "", "fix": ""}], "warnings": [{"card": "", "note": ""}]}`;
-  return ask('Checking the lesson', { system, user: user + '\nKeep each claim and fix under 25 words. If everything passes, return empty lists.', maxTokens: 6000, webSearch: 3, onLog });
+  return ask('Checking the lesson', { system, user: user + '\nKeep each claim and fix under 25 words. If everything passes, return empty lists.', maxTokens: 6000, webSearch: 3, onLog, usageStep: recheck ? 'Checking the lesson (fix round)' : 'Checking the lesson' });
 }
 
 export async function swapTeachCard({ node, lecture, interestPath, recent, onLog }) {
@@ -226,6 +262,6 @@ Return JSON only: {"lens_tag": "", "heading": "", "body": "", "example": [{"labe
 }
 
 export async function testKey() {
-  const { text } = await callClaude({ system: 'Reply with OK.', user: 'ping', model: settings.fastModel, maxTokens: 5 });
+  const { text } = await callClaude({ system: 'Reply with OK.', user: 'ping', model: settings.fastModel, maxTokens: 5, step: 'Key test' });
   return text;
 }

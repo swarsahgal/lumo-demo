@@ -1,8 +1,8 @@
-import { esc, icon, LOGO, setupHeader, toast } from './ui.js?v=202612022349';
-import { parseICS, groupByCourse, daysBetween, fmtDate } from './ics.js?v=202612022349';
-import { extractText } from './files.js?v=202612022349';
-import * as api from './api.js?v=202612022349';
-import { settings } from './api.js?v=202612022349';
+import { esc, icon, LOGO, setupHeader, toast } from './ui.js?v=202612030001';
+import { parseICS, groupByCourse, daysBetween, fmtDate } from './ics.js?v=202612030001';
+import { extractText } from './files.js?v=202612030001';
+import * as api from './api.js?v=202612030001';
+import { settings } from './api.js?v=202612030001';
 
 const $app = document.getElementById('app');
 const VERSION = new URL(import.meta.url).searchParams.get('v') || 'dev';
@@ -399,6 +399,7 @@ function plog(msg) {
 // Each step keeps its result, so "Try again" resumes from the step that failed.
 async function runPipeline() {
   const p = T.pipe; p.started = true; p.error = null;
+  const usageBefore = api.usage();
   const n = currentNode();
   const mat = p.syllabusOnly ? { text: '' } : materialFor(n);
   const set = (k, v) => { p.steps[k] = v; render(); };
@@ -443,7 +444,7 @@ async function runPipeline() {
       try {
         const fixed = await api.generateLesson({ node: n, lecture: p.lecture, angle: p.angle, tone: S.tone, fixes: v.blocking_failures, onLog: plog });
         p.lesson = fixed;
-        v = await api.verifyLesson({ lecture: p.lecture, angle: p.angle, lesson: p.lesson, material: mat, onLog: plog });
+        v = await api.verifyLesson({ lecture: p.lecture, angle: p.angle, lesson: p.lesson, material: mat, onLog: plog, recheck: true });
       } catch (e) { plog('Fix round failed: ' + e.message); }
     }
     p.verify = v; p.nVerify = v.pass ? 'passed' : `${(v.blocking_failures || []).length} open issue(s)`;
@@ -455,8 +456,14 @@ async function runPipeline() {
     set('verify', 'err');
   }
   if (p.syllabusOnly) p.lesson.syllabus_only = true;
+  const spent = usageDiff(usageBefore);
+  if (spent.length) {
+    const total = spent.reduce((t, [, c]) => t + c, 0);
+    plog(`Cost of this build: ${money(total)} (${spent.map(([k, c]) => `${k} ${money(c)}`).join(' · ')})`);
+    console.info('[Lumo usage] lesson build', Object.fromEntries(spent));
+  }
   save();
-  setTimeout(() => go('concept'), 900);
+  setTimeout(() => go('concept'), spent.length ? 2500 : 900);
 }
 
 function conceptView() {
@@ -731,6 +738,23 @@ async function handleFiles(kind, files, code, node) {
   }
 }
 
+// ---------------- Usage ----------------
+const money = (x) => '$' + (x < 0.1 ? x.toFixed(3) : x.toFixed(2));
+const ktok = (x) => (x >= 1000 ? Math.round(x / 1000) + 'k' : String(x));
+function usageTable() {
+  const u = api.usage(); const rows = Object.entries(u.steps || {}).sort((a, b) => b[1].cost - a[1].cost);
+  if (!rows.length) return `<p class="mut" style="font-size:13px">No API calls recorded in this browser yet. Build a lesson, then check back here.</p>`;
+  const total = rows.reduce((t, [, r]) => t + r.cost, 0);
+  const tr = rows.map(([k, r]) => `<tr><td>${esc(k)}</td><td>${r.calls}</td><td>${ktok(r.input + r.cacheRead + r.cacheWrite)}</td><td>${ktok(r.output)}</td><td>${r.searches}</td><td><strong>${money(r.cost)}</strong></td><td>${Math.round((r.cost / (total || 1)) * 100)}%</td></tr>`).join('');
+  return `<div style="overflow-x:auto"><table class="usage"><thead><tr><th>Step</th><th>Calls</th><th>Input</th><th>Output</th><th>Searches</th><th>Est. cost</th><th>Share</th></tr></thead>
+    <tbody>${tr}</tbody><tfoot><tr><td>Total</td><td colspan="4"></td><td><strong>${money(total)}</strong></td><td></td></tr></tfoot></table></div>
+    <p class="src">Since ${esc(new Date(u.since).toLocaleString())} · estimated from token counts at list prices; the Claude Console is the bill. Input includes web search results.</p>`;
+}
+function usageDiff(before) {
+  const a = before.steps || {}; const b = api.usage().steps || {};
+  return Object.entries(b).map(([k, r]) => [k, r.cost - (a[k]?.cost || 0)]).filter(([, c]) => c > 0.00001).sort((x, y) => y[1] - x[1]);
+}
+
 // ---------------- Settings ----------------
 function settingsModal() {
   const bg = document.createElement('div'); bg.className = 'modalbg';
@@ -744,6 +768,9 @@ function settingsModal() {
     <label class="row" style="font-weight:600"><input type="checkbox" id="dm" ${settings.demoMode ? 'checked' : ''} style="width:20px;height:20px"> Demo mode (pre-built lesson, no API calls)</label>
     <div class="row"><button class="btn pri" data-save>Save</button><button class="btn sec" data-test>Test key</button><span id="tmsg" class="mut" style="font-size:13px"></span></div>
     <hr style="border:0;border-top:1px solid #22305C;width:100%">
+    <div class="row" style="justify-content:space-between"><span class="lbl">API usage by step</span><button class="btn sec sm" data-resetusage>Reset usage</button></div>
+    <div id="usagebox">${usageTable()}</div>
+    <hr style="border:0;border-top:1px solid #22305C;width:100%">
     <div class="row"><button class="btn sec sm" data-reset>Reset all demo data</button><button class="btn sec sm" data-forget>Remove key</button></div>
     <p class="src">Version ${esc(VERSION)} · Reset clears your semester, syllabi, materials, interests and progress in this browser. Your key stays.</p></section>`;
   document.body.appendChild(bg);
@@ -753,6 +780,7 @@ function settingsModal() {
   q('[data-save]').onclick = () => { apply(); bg.remove(); render(); toast('Saved'); };
   q('[data-test]').onclick = async () => { apply(); q('#tmsg').textContent = 'Testing…'; try { await api.testKey(); q('#tmsg').textContent = 'Key works.'; } catch (e) { q('#tmsg').textContent = e.message; } };
   q('[data-reset]').onclick = () => { if (confirm('Clear all semester data, interests and progress in this browser?')) { const k = settings.key; localStorage.removeItem('lumo.state'); settings.key = k; S = blank(); T = {}; bg.remove(); render(); } };
+  q('[data-resetusage]').onclick = () => { api.resetUsage(); q('#usagebox').innerHTML = usageTable(); };
   q('[data-forget]').onclick = () => { settings.key = ''; q('#k').value = ''; toast('Key removed'); };
 }
 
