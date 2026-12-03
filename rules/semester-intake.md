@@ -13,6 +13,10 @@
   week), title, the case or lecture it is built on, the industry or setting, the topics or
   questions it covers, and the required preparation (readings, cases, chapters).
   A session marked TBA still gets an entry if it lists topics.
+- What each session is: teaching (new material), work (studio, lab or work time),
+  presentation (crits, demos, pitches), exam (held in class), or no class (holidays,
+  breaks, cancellations). Include no-class rows so the schedule stays in order.
+- The weekdays the class meets, if stated.
 - Assessments: name, type (quiz, exam, assignment, project, presentation, participation),
   date or week, weight.
 Record the page each item came from. If a field is not in the syllabus, leave it empty;
@@ -28,8 +32,8 @@ never fill it with a guess.
   count; show them under their course code and let the student type the course name.
 
 ## Building the semester
-The tree follows the class, not just the deadlines. It has three kinds of node:
-- Class prep (lesson): one per class session, dated on the class day, so the student
+The tree follows the class, not just the deadlines. It has these kinds of node:
+- Class prep (lesson): one per teaching session, dated on the class day, so the student
   arrives having worked through that session's case and topics. A Canvas event for the
   same class (same day, same subject) is the same node, not a second one. Canvas items
   that are not classes (assignments due) stay their own nodes.
@@ -38,6 +42,17 @@ The tree follows the class, not just the deadlines. It has three kinds of node:
   sessions in a long stretch with no checkpoint. Reviews add no new material.
 - Checkpoint: each graded item (exam, quiz, assignment, project), with its weight. Items in
   the syllabus but not in Canvas are included and marked as syllabus-only.
+- Marker (no lesson): work sessions and presentations or crits, shown so the student sees
+  what is coming. They are not reviewed and never count as teaching sessions.
+No-class rows and in-class exams get no node of their own (exams come from the graded
+items).
+
+## Dating the schedule
+- Week 1 is the week of the first class: the syllabus start date, else its first dated
+  session, else the first Canvas item that is a class.
+- A session with only a week goes on that week's meeting days, in order. A topic list with
+  no dates or weeks is spread in order across the term's class days. Both are shown as
+  approximate ("week of").
 Order nodes by when they are taught and due, never by a priority score. Lessons lead into
 the checkpoint they prepare for.
 

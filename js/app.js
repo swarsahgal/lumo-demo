@@ -1,8 +1,8 @@
-import { esc, icon, LOGO, setupHeader, toast } from './ui.js?v=202612030052';
-import { parseICS, groupByCourse, daysBetween, fmtDate, classify } from './ics.js?v=202612030052';
-import { extractText } from './files.js?v=202612030052';
-import * as api from './api.js?v=202612030052';
-import { settings } from './api.js?v=202612030052';
+import { esc, icon, LOGO, setupHeader, toast } from './ui.js?v=202612030059';
+import { parseICS, groupByCourse, daysBetween, fmtDate, classify } from './ics.js?v=202612030059';
+import { extractText } from './files.js?v=202612030059';
+import * as api from './api.js?v=202612030059';
+import { settings } from './api.js?v=202612030059';
 
 const $app = document.getElementById('app');
 const VERSION = new URL(import.meta.url).searchParams.get('v') || 'dev';
@@ -37,7 +37,9 @@ function courseList() {
     const meta = S.courses.find((c) => sameCourse(c.code, g.code)) || (S.sampleCourses || {})[g.code] || {};
     const fromSyllabus = (S.syllabi[g.code] || []).length > 0;
     const plan = syllabusPlan(g.events, meta);
-    const evs = g.events.map((e) => ({ ...e, ...(plan.byEvent.get(e.uid) || {}) }));
+    // Canvas items that are work time or presentations get no lesson, syllabus or not.
+    const asMarker = (e) => (e.type === 'lesson' && (WORK.test(e.title) || PRESENT.test(e.title)) ? { type: 'marker', kind: PRESENT.test(e.title) ? 'presentation' : 'work' } : {});
+    const evs = g.events.map((e) => ({ ...e, ...asMarker(e), ...(plan.byEvent.get(e.uid) || {}) }));
     const upcoming = evs.filter((e) => e.date >= startOfDay(today()));
     const extras = plan.extras.concat(reviewNodes([...evs, ...plan.extras]));
     return { code: g.code, title: (S.courseTitles || {})[g.code] || meta.title || '', topics: sessionsOf(meta), assessments: meta.assessments || [], hasSyllabus: fromSyllabus,
@@ -59,7 +61,7 @@ const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 // Canvas sets the dates. The syllabus adds what each class covers, what each graded item
 // is worth, and graded items Canvas doesn't list. When the two disagree, Canvas wins and
 // the conflict is shown on the node.
-const SYLLABUS_V = 3; // bump when readSyllabus returns new fields, so syllabi are read again
+const SYLLABUS_V = 4; // bump when readSyllabus returns new fields, so syllabi are read again
 const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 function calendarRange(c) { const ds = c.events.map((e) => e.date); return ds.length ? { from: isoDay(ds[0]), to: isoDay(ds[ds.length - 1]) } : null; }
 const mondayOf = (d) => { const x = startOfDay(d); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; };
@@ -92,26 +94,90 @@ const CLASSLIKE = /\b(session|class|lecture|seminar|discussion|module)\b|\bweek\
 const classInfo = (s, title) => ({ session: true, kind: 'class', sessionNo: s.session ? String(s.session) : '', sessionTitle: title,
   case: s.case || '', industry: s.industry || '', topics: (s.topics || []).filter(Boolean), prep: (s.prep || []).filter(Boolean), topicPages: s.page ? [s.page] : [] });
 
+// What a schedule row is. The syllabus read says so; older reads fall back to the title.
+const NO_CLASS = /\bno class\b|\bholiday\b|\bbreak\b|\brecess\b|thanksgiving|\bcancell?ed\b|no meeting|reading (day|period)/i;
+const WORK = /\bwork (day|session|time)\b|studio time|\blab time\b|open studio|maker day|build day|hackathon/i;
+const PRESENT = /\bcrits?\b|critique|demo day|presentations?\b|\bpitch(es)?\b|showcase/i;
+const IN_CLASS_EXAM = /\bexam\b|\bmidterm\b|\bquiz\b/i;
+function kindOf(s, title) {
+  const k = String(s.kind || '').toLowerCase().replace(/[\s-]+/g, '_');
+  if (['teaching', 'work', 'presentation', 'exam', 'no_class'].includes(k)) return k;
+  const t = `${title} ${s.case || ''}`;
+  return NO_CLASS.test(t) ? 'no_class' : IN_CLASS_EXAM.test(title) ? 'exam' : WORK.test(t) ? 'work' : PRESENT.test(t) ? 'presentation' : 'teaching';
+}
+const DAY_IX = { sun: 0, mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6 };
+const meetingDays = (meta) => [...new Set((meta.meeting_days || []).map((d) => DAY_IX[String(d).toLowerCase().slice(0, 3)]).filter((d) => d != null))].sort();
+const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+
+// Dates for every schedule row. Exact dates are kept. A row with only a week goes on that
+// week's k-th meeting day (Monday if the meeting days are unknown). Rows with neither are
+// spread in order across the course's class days. Everything not exact is marked approx.
+function placeSessions(sessions, meta, anchor, endDate) {
+  const days = meetingDays(meta);
+  const slotOf = (week, k) => { const mon = addDays(anchor, 7 * (week - 1)); return days.length ? addDays(mon, (days[Math.min(k, days.length - 1)] + 6) % 7) : mon; };
+  const perWeek = new Map(); const out = [];
+  const undated = sessions.filter((s) => !parseDay(s.date) && weekNum(s.week) == null);
+  let slots = [];
+  if (undated.length) {
+    for (let w = 1; slotOf(w, 0) <= endDate && w <= 30; w++) for (let k = 0; k < Math.max(1, days.length); k++) { const d = slotOf(w, k); if (d <= endDate) slots.push(d); }
+    if (!slots.length) slots = [anchor];
+  }
+  let u = 0, prev = null;
+  for (const s of sessions) {
+    const d = parseDay(s.date);
+    if (d) { out.push({ date: d, exact: true }); prev = d; continue; }
+    const w = weekNum(s.week);
+    if (w != null && w >= 1 && w <= 30) {
+      const k = perWeek.get(w) || 0; perWeek.set(w, k + 1);
+      const x = slotOf(w, k); out.push({ date: x, exact: false, week: true }); prev = x; continue;
+    }
+    if (sessions.length === undated.length) { const x = slots[Math.floor((u++ * slots.length) / undated.length)]; out.push({ date: x, exact: false }); prev = x; continue; }
+    out.push(prev ? { date: prev, exact: false } : null);
+  }
+  return out;
+}
+
 function syllabusPlan(events, meta) {
   const byEvent = new Map(); const extras = [];
   const sessions = sessionsOf(meta);
   if (!sessions.length && !meta.assessments?.length) return { byEvent, extras };
-  const anchor = mondayOf(parseDay(meta.start_date) || events[0]?.date || today());
+  // Week 1 is the week of the first class: the syllabus start date, else its first dated
+  // session, else the first Canvas item that looks like a class, else the first Canvas item.
+  const firstDated = sessions.map((x) => parseDay(x.date)).filter(Boolean).sort((a, b) => a - b)[0];
+  const firstClass = events.find((e) => e.type === 'lesson' && CLASSLIKE.test(e.title))?.date;
+  const anchor = mondayOf(parseDay(meta.start_date) || firstDated || firstClass || events[0]?.date || today());
+  const endDate = events.length ? events[events.length - 1].date : addDays(anchor, 7 * 14);
   const put = (uid, o) => byEvent.set(uid, { ...(byEvent.get(uid) || {}), ...o });
   const lessons = events.filter((x) => x.type === 'lesson');
+  const placed = placeSessions(sessions, meta, anchor, endDate);
 
-  // Class sessions. A dated session that Canvas also lists (same day, same subject or a
+  // Teaching sessions: a dated one that Canvas also lists (same day, same subject or a
   // class-like title) merges into that Canvas item; otherwise it becomes its own prep node.
-  // A session with only a week attaches to that week's Canvas lessons, as a list, if any.
-  const ss = sessions.map((s, i) => ({ s, i, title: sessionTitle(s), when: whenOf(s, anchor) })).filter((x) => x.title && x.when);
+  // One with only a week attaches to that week's Canvas classes (not assignments), if any.
+  // Work sessions and presentations become plain markers (no lesson); a Canvas item for the
+  // same class turns into that marker. No-class rows and in-class exams are dropped (exams
+  // come from the graded items).
+  const ss = sessions.map((s, i) => ({ s, i, title: sessionTitle(s), when: placed[i] })).filter((x) => x.title && x.when);
   const weekOnly = new Map();
   for (const x of ss) {
+    const kind = kindOf(x.s, x.title);
+    if (kind === 'no_class' || kind === 'exam') continue;
+    const label = [x.title, x.s.case, ...(x.s.topics || [])].join(' ');
+    const sameDay = (ev) => isoDay(ev.date) === isoDay(x.when.date) && !byEvent.get(ev.uid)?.session;
+    if (kind !== 'teaching') {
+      const marker = { ...classInfo(x.s, x.title), type: 'marker', kind };
+      // A graded Canvas item for the same thing (e.g. Demo Day) already stands for it.
+      if (x.when.exact && events.some((ev) => ev.type !== 'lesson' && isoDay(ev.date) === isoDay(x.when.date) && overlap(label, ev.title) > 0)) continue;
+      const e = x.when.exact && lessons.find((ev) => sameDay(ev) && (overlap(label, ev.title) > 0 || WORK.test(ev.title) || PRESENT.test(ev.title) || CLASSLIKE.test(ev.title)));
+      if (e) put(e.uid, marker);
+      else extras.push({ uid: `syl:${x.s.session ? 's' + x.s.session : x.title}:${isoDay(x.when.date)}`, title: x.title, date: new Date(new Date(x.when.date).setHours(8, 0, 0, 0)), ...marker, fromSyllabus: true, approx: !x.when.exact });
+      continue;
+    }
     if (x.when.exact) {
-      const label = [x.title, x.s.case, ...(x.s.topics || [])].join(' ');
-      const e = lessons.find((ev) => isoDay(ev.date) === isoDay(x.when.date) && !byEvent.get(ev.uid)?.session && (overlap(label, ev.title) > 0 || CLASSLIKE.test(ev.title)));
+      const e = lessons.find((ev) => sameDay(ev) && (overlap(label, ev.title) > 0 || CLASSLIKE.test(ev.title)));
       if (e) { put(e.uid, classInfo(x.s, x.title)); continue; }
-    } else {
-      const inWeek = lessons.filter((ev) => sameWeek(ev.date, x.when.date) && !byEvent.get(ev.uid)?.session);
+    } else if (x.when.week) {
+      const inWeek = lessons.filter((ev) => sameWeek(ev.date, x.when.date) && CLASSLIKE.test(ev.title) && !byEvent.get(ev.uid)?.session);
       if (inWeek.length) { const k = +mondayOf(x.when.date); (weekOnly.get(k) || weekOnly.set(k, { evs: inWeek, xs: [] }).get(k)).xs.push(x); continue; }
     }
     const d = new Date(x.when.date); d.setHours(8, 0, 0, 0);
@@ -129,6 +195,12 @@ function syllabusPlan(events, meta) {
   for (const a of meta.assessments || []) {
     if (!a.name || NOT_A_CHECKPOINT.test(a.name) || a.type === 'participation') continue;
     const when = whenOf(a, anchor);
+    // An undated item that names several Canvas items ("Milestone reviews: 50%") is a share
+    // of the grade spread across them, so each shows "part of 50%".
+    if (!when) {
+      const all = events.filter((e) => e.type !== 'marker' && overlap(a.name, e.title) > 0 && !byEvent.get(e.uid)?.weight);
+      if (all.length > 1) { for (const e of all) put(e.uid, { weight: a.weight ? `part of ${a.weight}` : '', sylPage: a.page || '' }); continue; }
+    }
     let best = null, score = 0;
     for (const e of events) {
       const days = when ? Math.abs(daysBetween(when.date, e.date)) : 0;
@@ -145,6 +217,16 @@ function syllabusPlan(events, meta) {
       extras.push({ uid: `syl:${a.name}:${isoDay(when.date)}`, title: a.name, date: when.date, type, weight: a.weight || '', sylPage: a.page || '', fromSyllabus: true, approx: !when.exact });
     }
   }
+
+  // When the syllabus lists the classes, the lessons come from it. Any other Canvas item is a
+  // deliverable: a checkpoint if it carries a weight, otherwise a "due" marker with no lesson.
+  if (ss.some((x) => kindOf(x.s, x.title) === 'teaching')) {
+    for (const e of lessons) {
+      const o = byEvent.get(e.uid) || {};
+      if (o.session || WORK.test(e.title) || PRESENT.test(e.title)) continue;
+      put(e.uid, o.weight ? { type: 'checkpoint' } : { type: 'marker', kind: 'due' });
+    }
+  }
   return { byEvent, extras };
 }
 
@@ -159,7 +241,7 @@ const shortName = (t) => String(t).split(/[:(]/)[0].trim() || t;
 function reviewNodes(items) {
   const all = [...items].sort((a, b) => a.date - b.date);
   if (!all.some((x) => x.session)) return [];
-  const graded = (x) => x.type !== 'lesson' && !NOT_STUDIED_FOR.test(x.title) && (x.weight || GRADED.test(x.title));
+  const graded = (x) => x.type !== 'lesson' && x.type !== 'marker' && !NOT_STUDIED_FOR.test(x.title) && (x.weight || GRADED.test(x.title));
   const out = []; let pending = []; let sinceExam = [];
   const label = (xs) => { const ns = xs.map((x) => x.sessionNo).filter(Boolean); return ns.length === xs.length ? `sessions ${ns[0]}${ns.length > 1 ? '–' + ns[ns.length - 1] : ''}` : `${xs.length} class${xs.length === 1 ? '' : 'es'}`; };
   const add = (date, title, xs, forTitle) => out.push({ uid: `review:${xs[0].uid}..${xs[xs.length - 1].uid}`, title, date, type: 'lesson', kind: 'review', fromSyllabus: true,
@@ -175,7 +257,7 @@ function reviewNodes(items) {
       if (xs.length) {
         const d = new Date(x.date); d.setDate(d.getDate() - 1); d.setHours(18, 0, 0, 0);
         if (d <= xs[xs.length - 1].date) d.setTime(x.date.getTime() - 3600000);
-        add(d, `Review for ${shortName(x.title)}`, xs, x.title);
+        add(d, /review/i.test(x.title) ? `Get ready: ${shortName(x.title)}` : `Review for ${shortName(x.title)}`, xs, x.title);
       }
       pending = []; if (isExam) sinceExam = [];
     }
@@ -374,7 +456,7 @@ function nodesFor(c) {
     topicPages: [], topicWeek: null, weight: '', sylPage: '', conflict: '',
     ...e, id: e.uid, code: c.code, date: e.date.toISOString(), topics: e.topics || [], session: !!e.session, fromSyllabus: !!e.fromSyllabus, approx: !!e.approx }));
   const nextLesson = list.find((n) => n.type === 'lesson' && !S.cleared[n.id]);
-  return list.map((n) => ({ ...n, state: S.cleared[n.id] ? 'done' : n.type !== 'lesson' ? 'boss' : n === nextLesson ? 'next' : 'open' }));
+  return list.map((n) => ({ ...n, state: n.type === 'marker' ? 'marker' : S.cleared[n.id] ? 'done' : n.type !== 'lesson' ? 'boss' : n === nextLesson ? 'next' : 'open' }));
 }
 function treeView() {
   const cl = courseList();
@@ -388,10 +470,10 @@ function treeView() {
   const H = Math.max(200, 60 + nodes.length * gap);
   const path = pos.map((p, i) => (i ? `C ${pos[i - 1].x} ${pos[i - 1].y + gap / 2} ${p.x} ${p.y - gap / 2} ${p.x} ${p.y}` : `M ${p.x} ${p.y}`)).join(' ');
   const nodeHtml = nodes.map((n, i) => {
-    const p = pos[i]; const big = n.state === 'next' || n.type !== 'lesson'; const sz = big ? 80 : 66;
+    const p = pos[i]; const mk = n.type === 'marker'; const big = !mk && (n.state === 'next' || n.type !== 'lesson'); const sz = mk ? 54 : big ? 80 : 66;
     const need = n.type === 'lesson' && n.state !== 'done' && !settings.demoMode && !hasNotes(n) && !cachedLesson(n.id);
-    const cls = n.state === 'done' ? 'done' : n.type !== 'lesson' ? 'boss' : n.state === 'next' ? (need ? 'next need' : 'next') : need ? 'need' : '';
-    const ic = n.state === 'done' ? icon('check', 26, '#3BE08A', 3) : n.type !== 'lesson' ? icon('trophy', 30, '#FFC940') : n.state === 'next' ? icon('play', 28, '#fff') : need ? icon('upload', 22, '#FFB547') : n.kind === 'review' ? icon('cards', 22, '#7FA6FF') : icon('book', 22, '#7C89B0');
+    const cls = mk ? 'marker' : n.state === 'done' ? 'done' : n.type !== 'lesson' ? 'boss' : n.state === 'next' ? (need ? 'next need' : 'next') : need ? 'need' : '';
+    const ic = mk ? icon(n.kind === 'presentation' ? 'star' : n.kind === 'due' ? 'clock' : 'cal', 20, '#7C89B0') : n.state === 'done' ? icon('check', 26, '#3BE08A', 3) : n.type !== 'lesson' ? icon('trophy', 30, '#FFC940') : n.state === 'next' ? icon('play', 28, '#fff') : need ? icon('upload', 22, '#FFB547') : n.kind === 'review' ? icon('cards', 22, '#7FA6FF') : icon('book', 22, '#7C89B0');
     const right = p.x >= 310; const left = right ? p.x + sz / 2 + 14 : p.x - sz / 2 - 184;
     return `<button class="tnode ${cls}" style="left:${p.x - sz / 2}px;top:${p.y - sz / 2}px;width:${sz}px;height:${sz}px;${n.id === sel?.id ? 'outline:3px solid #FFC940;outline-offset:4px' : ''}" data-act="node" data-id="${esc(n.id)}" aria-label="${esc(n.title)}">${ic}</button>
       <div class="tlabel" style="left:${left}px;top:${p.y - 22}px;width:170px;${right ? '' : 'text-align:right'}"><strong style="font-size:14px">${esc(n.title)}</strong>${topicLine(n) ? `<div class="topicline">${esc(topicLine(n))}</div>` : ''}<div class="mut" style="font-size:12px">${nodeMeta(n)}</div></div>`;
@@ -409,13 +491,16 @@ function treeView() {
 // Small line under a node: checkpoint, weight, date ("week of" when the syllabus gave only a week).
 function nodeMeta(n) {
   const d = new Date(n.date);
-  const kind = n.type !== 'lesson' ? 'Checkpoint' : n.kind === 'review' ? 'Review' : n.kind === 'class' ? `Class${n.sessionNo ? ' ' + esc(n.sessionNo) : ''} prep` : '';
-  return [kind, n.weight ? esc(n.weight) : '', n.approx ? 'Week of ' + fmtDate(d) : fmtDate(d)].filter(Boolean).join(' · ');
+  const kind = n.type === 'marker' ? ({ presentation: 'Presentation', due: 'Due', work: 'Work session' }[n.kind] || 'In class') : n.type !== 'lesson' ? 'Checkpoint' : n.kind === 'review' ? 'Review' : n.kind === 'class' ? `Class${n.sessionNo ? ' ' + esc(n.sessionNo) : ''} prep` : '';
+  return [kind, n.weight ? esc(n.weight) : '', approxDate(n)].filter(Boolean).join(' · ');
 }
+// Estimated dates: classes are placed on a meeting day ("Wed, Oct 21 (est.)"); graded items
+// the syllabus gives only a week for are due some time that week ("Week of Mon, Nov 9").
+const approxDate = (n) => { const d = new Date(n.date); return !n.approx ? fmtDate(d) : n.type === 'lesson' || n.type === 'marker' ? `${fmtDate(d)} (est.)` : 'Week of ' + fmtDate(d); };
 // The short blue line under a node's title on the tree.
 function topicLine(n) {
   if (n.kind === 'review') return n.covers.map((c) => c.title).join(' · ');
-  if (n.kind === 'class') return n.case && n.case !== n.title ? n.case : (n.topics[0] || '');
+  if (n.kind === 'class' || n.type === 'marker') return n.case && n.case !== n.title ? n.case : (n.topics[0] || '');
   return n.topics.join(' · ');
 }
 function syllabusBox(n) {
@@ -426,25 +511,25 @@ function syllabusBox(n) {
     parts.push(`<span class="lbl">Recall and practice from</span>${list(n.covers.map((c) => (c.sessionNo && !/^session\s*\d/i.test(c.title) ? `Session ${c.sessionNo}: ` : '') + c.title))}`);
     if (n.forTitle) parts.push(`<span style="font-size:14px">${icon('trophy', 14, '#FFC940')} Gets you ready for <strong>${esc(shortName(n.forTitle))}</strong></span>`);
     parts.push(`<span class="src">Mixes questions across these classes. Nothing new.</span>`);
-  } else if (n.kind === 'class') {
+  } else if (n.kind === 'class' || n.type === 'marker') {
     const label = [n.sessionNo ? `Session ${esc(n.sessionNo)}` : 'Class', n.industry ? esc(n.industry) : ''].filter(Boolean).join(' · ');
     parts.push(`<span class="lbl">${label}</span>${n.title !== n.sessionTitle && n.sessionTitle ? `<strong style="font-size:14px">${esc(n.sessionTitle)}</strong>` : ''}`);
     if (n.case && n.case !== n.title) parts.push(`<span style="font-size:14px">${icon('book', 14, '#7FA6FF')} ${esc(n.case)}</span>`);
     if (n.topics.length) parts.push(`<span class="mut" style="font-size:13px;font-weight:600">In class</span>${list(n.topics)}`);
-    if (n.prep.length) parts.push(`<span class="mut" style="font-size:13px;font-weight:600">Prepare</span>${list(n.prep)}`);
+    if (n.prep.length) parts.push(`<span class="mut" style="font-size:13px;font-weight:600">${n.type === 'marker' ? 'Bring or prepare' : 'Prepare'}</span>${list(n.prep)}`);
     if (n.topicPages.length) parts.push(pages(n.topicPages));
   } else if (n.topics.length) parts.push(`<span class="lbl">${n.topics.length > 1 ? `This week in the syllabus${n.topicWeek ? ` (week ${n.topicWeek})` : ''}` : `Syllabus topic${n.topicWeek ? ` · week ${n.topicWeek}` : ''}`}</span>
     ${n.topics.map((t) => `<span style="font-size:14px">${esc(t)}</span>`).join('')}${pages(n.topicPages)}`);
   if (n.weight) parts.push(`<span style="font-size:14px">${icon('trophy', 14, '#FFC940')} Counts for <strong>${esc(n.weight)}</strong> of your grade${pages(n.sylPage ? [n.sylPage] : [])}</span>`);
-  if (n.fromSyllabus && n.type !== 'lesson') parts.push(`<span class="warn" style="font-size:13px">From the syllabus${n.sylPage ? ' (' + esc(n.sylPage) + ')' : ''}. It isn't in your Canvas calendar${n.approx ? ', and the syllabus gives only the week' : ''}, so confirm the date with your instructor.</span>`);
+  if (n.fromSyllabus && n.type !== 'lesson' && n.type !== 'marker') parts.push(`<span class="warn" style="font-size:13px">From the syllabus${n.sylPage ? ' (' + esc(n.sylPage) + ')' : ''}. It isn't in your Canvas calendar${n.approx ? ', and the syllabus gives only the week' : ''}, so confirm the date with your instructor.</span>`);
   if (n.conflict) parts.push(`<span class="warn" style="font-size:13px">${icon('alert', 14, '#FFB547')} ${esc(n.conflict)}</span>`);
   return parts.length ? `<div class="c2 pad-s col" style="gap:6px">${parts.join('')}</div>` : '';
 }
 function lessonPanel(n) {
   const isLesson = n.type === 'lesson';
   return `<aside class="card pad col" style="flex:1 1 280px;gap:14px" aria-label="Lesson path">
-    <span class="tag blue">${!isLesson ? 'Checkpoint' : n.kind === 'review' ? 'Review' : n.kind === 'class' ? 'Class prep' : 'Lesson path'}</span><h2>${esc(n.title)}</h2>
-    <span class="mut" style="font-size:13px">${esc(n.code)} · ${n.approx ? 'Week of ' + fmtDate(new Date(n.date)) : fmtDate(new Date(n.date), !n.fromSyllabus)} · ${dayWord(daysBetween(today(), new Date(n.date)))}</span>
+    <span class="tag blue">${n.type === 'marker' ? (n.kind === 'due' ? 'Deliverable' : 'In class') : !isLesson ? 'Checkpoint' : n.kind === 'review' ? 'Review' : n.kind === 'class' ? 'Class prep' : 'Lesson path'}</span><h2>${esc(n.title)}</h2>
+    <span class="mut" style="font-size:13px">${esc(n.code)} · ${n.approx ? approxDate(n) : fmtDate(new Date(n.date), !n.fromSyllabus)} · ${dayWord(daysBetween(today(), new Date(n.date)))}</span>
     ${syllabusBox(n)}
     ${isLesson ? `<ol class="list">${[['play', 'Hook'], ['book', 'Concept 1'], ['target', 'Concept 2'], ['tree', 'Concept 3'], ['trophy', 'Boss'], ['chest', 'Reward']].map(([i, t]) => `<li style="padding:8px 0;border:0">${icon(i, 16, i === 'trophy' || i === 'chest' ? '#FFC940' : '#7FA6FF')}<span class="mut" style="font-size:14px">${t}</span></li>`).join('')}</ol>
       ${lessonFilesBox(n)}
@@ -452,6 +537,7 @@ function lessonPanel(n) {
       ${cachedLesson(n.id) ? `<span class="mut" style="font-size:13px">${icon('check', 14, '#3BE08A')} Built ${esc(cachedLesson(n.id).angle.level)} · ${esc(cachedLesson(n.id).angle.lens)}. Opening it again uses no credits.</span>` : ''}
       <button class="btn pri" data-act="startLesson" data-id="${esc(n.id)}" style="min-height:54px">${icon('play')}${cachedLesson(n.id)?.play ? 'Resume' : S.cleared[n.id] ? 'Replay' : cachedLesson(n.id) ? 'Open lesson' : 'Start'}</button>
       ${cachedLesson(n.id) ? `<button class="btn sec sm" data-act="rebuild" data-id="${esc(n.id)}">Rebuild with fresh research (uses credits)</button>` : ''}`
+      : n.type === 'marker' ? `<p class="mut" style="font-size:14px">${n.kind === 'due' ? 'Something to hand in, not a class' : n.kind === 'presentation' ? 'A presentation or crit' : 'A work session'}, so there's no lesson for it. It's on the tree so you can see what's coming.</p>`
       : `<p class="mut" style="font-size:14px">Clear the lessons before it to be ready. Lumo orders them for you.</p>`}
   </aside>`;
 }
@@ -792,7 +878,7 @@ function completeView() {
   const L = T.pipe.lesson; const P = T.play; const n = currentNode();
   const c = courseList().find((x) => x.code === n.code);
   const nodes = c ? nodesFor(c) : [];
-  const cp = nodes.find((x) => x.type !== 'lesson');
+  const cp = nodes.find((x) => x.type !== 'lesson' && x.type !== 'marker');
   const before = cp ? nodes.filter((x) => x.type === 'lesson' && new Date(x.date) <= new Date(cp.date)) : [];
   const ready = before.filter((x) => S.cleared[x.id]).length;
   return `<main class="main">

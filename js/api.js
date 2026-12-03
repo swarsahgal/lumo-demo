@@ -1,6 +1,6 @@
 // Claude API client and the Lumo lesson pipeline.
 // Calls go straight from the browser with the student's own key (demo only).
-import * as mock from './mock.js?v=202612030052';
+import * as mock from './mock.js?v=202612030059';
 
 const API = 'https://api.anthropic.com/v1/messages';
 const ruleCache = {};
@@ -185,9 +185,11 @@ ${docs}
 Return JSON only:
 {"title": "the course title as the syllabus states it",
  "start_date": "YYYY-MM-DD of the first class if the syllabus states it, else empty",
- "sessions": [{"session": "1", "date": "YYYY-MM-DD if the syllabus gives this class's date, else empty", "week": "week number if only a week is given, else empty", "title": "session title as written", "case": "case or lecture the class is built on, e.g. HBS Case: Tesla Motors, else empty", "industry": "industry or setting, else empty", "topics": ["topics or questions this class covers"], "prep": ["required preparation: readings, cases, chapters"], "page": "p. 2"}],
+ "meeting_days": ["the weekdays the class meets, e.g. Tue, Thu, if stated, else empty"],
+ "sessions": [{"session": "1", "date": "YYYY-MM-DD if the syllabus gives this class's date, else empty", "week": "week number if only a week is given, else empty", "title": "session title as written",
+   "kind": "teaching (new material: lecture, case, discussion) | work (studio, lab or work time) | presentation (crits, demos, pitches, presentations) | exam (an exam or quiz held in class) | no_class (holiday, break, cancelled)", "case": "case or lecture the class is built on, e.g. HBS Case: Tesla Motors, else empty", "industry": "industry or setting, else empty", "topics": ["topics or questions this class covers"], "prep": ["required preparation: readings, cases, chapters"], "page": "p. 2"}],
  "assessments": [{"name": "", "type": "quiz | exam | assignment | project | presentation | participation", "date": "YYYY-MM-DD if a specific date is given, else empty", "week": "week number if only a week is given, else empty", "weight": "share of the grade as written, e.g. 20%", "page": ""}]}
-One sessions entry per class meeting, in order: read every row of the schedule table or week-by-week list, including rows that continue onto the next page. If the syllabus only lists topics by week, make one entry per week. Use only what the syllabus says. Leave unknown fields empty; never guess a date.`;
+One sessions entry per class meeting, in order: read every row of the schedule table or week-by-week list, including rows that continue onto the next page, and include holidays and breaks as no_class. If the syllabus lists more than one meeting in a week, make one entry per meeting with the same week. If it only lists topics by week, make one entry per week. If topics have no date or week at all, list them in order and leave both empty. Use only what the syllabus says. Leave unknown fields empty; never guess a date.`;
   return ask(`Reading the ${code} syllabus`, { system, user, maxTokens: 12000, usageStep: 'Reading syllabi' });
 }
 
