@@ -1,9 +1,9 @@
-import { esc, icon, LOGO, setupHeader, toast } from './ui.js?v=202612030427';
-import { parseICS, groupByCourse, daysBetween, fmtDate, classify } from './ics.js?v=202612030427';
-import { extractText, markParts } from './files.js?v=202612030427';
-import * as api from './api.js?v=202612030427';
-import { settings } from './api.js?v=202612030427';
-import { DEMO_CODE, DEMO_TITLE, DEMO_TODAY, DEMO_META, DEMO_SYLLABUS, DEMO_FILES, DEMO_SYLLABI } from './demo-data.js?v=202612030427';
+import { esc, icon, LOGO, setupHeader, toast } from './ui.js?v=202612030436';
+import { parseICS, groupByCourse, daysBetween, fmtDate, classify } from './ics.js?v=202612030436';
+import { extractText, markParts } from './files.js?v=202612030436';
+import * as api from './api.js?v=202612030436';
+import { settings } from './api.js?v=202612030436';
+import { DEMO_CODE, DEMO_TITLE, DEMO_TODAY, DEMO_META, DEMO_SYLLABUS, DEMO_FILES, DEMO_SYLLABI } from './demo-data.js?v=202612030436';
 
 const $app = document.getElementById('app');
 const VERSION = new URL(import.meta.url).searchParams.get('v') || 'dev';
@@ -1476,7 +1476,7 @@ $app.addEventListener('click', async (e) => {
   if (a === 'demo') return startDemo();
   if (a === 'demoNext') return demoNext();
   if (a === 'demoBack') return demoBack();
-  if (a === 'go') { if (d.to === 'reading') T.semester = null; return go(d.to); }
+  if (a === 'go') { if (d.to === 'reading') T.semester = null; if (S.view === 'interests' && d.to === 'tree') { S.selectedCourse = PLAN; S.selectedNode = null; } return go(d.to); } // after interests, the skill trees open on Game plan
   if (a === 'rmSyl') { (S.syllabi[d.code] || []).splice(+d.i, 1); S.courses = S.courses.filter((x) => x.code !== d.code); T.semester = null; save(); return render(); }
   if (a === 'sampleIcs') { await loadSample(); attachDemoSyllabi(); save(); return render(); }
   if (a === 'minutes') { S.minutes = +d.m; save(); return render(); }
