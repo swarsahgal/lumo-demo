@@ -19,6 +19,15 @@ The path is always visible at the top: Hook → Concept 1 → Concept 2 → Conc
 4. Reward. XP, a collectible card named after a key concept, "You can now…" in the
    course's academic terms, and progress toward the next real deadline.
 
+## Lesson kinds
+- Class prep: teaches the concepts of one upcoming class session, built on its case or
+  topics and its required reading, so the student walks in prepared. When the session has
+  a case, the hook and boss can use the case's own question, retold in the student's world.
+- Review: retrieval practice on sessions already taught. Draw concepts from several
+  sessions, mix them within practice items rather than one session at a time, and favour
+  items that ask the student to recall and apply over items that re-explain. Teach cards
+  are short refreshers. Introduce nothing new.
+
 ## Practice items
 - Exactly one correct answer, derived from the locked facts.
 - Wrong options are plausible misconceptions, not jokes.

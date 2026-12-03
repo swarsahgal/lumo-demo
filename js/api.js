@@ -1,6 +1,6 @@
 // Claude API client and the Lumo lesson pipeline.
 // Calls go straight from the browser with the student's own key (demo only).
-import * as mock from './mock.js?v=202612030022';
+import * as mock from './mock.js?v=202612030052';
 
 const API = 'https://api.anthropic.com/v1/messages';
 const ruleCache = {};
@@ -157,12 +157,23 @@ Return JSON only:
   return ask('Interest suggestions', { system, user, model: settings.fastModel, maxTokens: 1000 });
 }
 
-// What the syllabus says this lesson covers (matched by week in app.js). Empty when unknown.
+// What the syllabus says about this lesson (matched in app.js): the class it prepares for,
+// the classes a review covers, or the week's topics. Empty when the syllabus says nothing.
 function syllabusNote(node) {
+  const q = (xs) => xs.map((x) => `"${x}"`).join('; ');
+  if (node.kind === 'review') {
+    return ` This is a REVIEW lesson${node.forTitle ? ` before "${node.forTitle}"` : ''}: retrieval practice on classes already taught: ${q((node.covers || []).map((c) => c.title))}. Draw concepts from several of these classes, mix them in the practice items, and introduce nothing new.`;
+  }
+  if (node.kind === 'class') {
+    return ` This lesson prepares the student for class${node.sessionNo ? ' session ' + node.sessionNo : ''}: "${node.sessionTitle || node.title}".`
+      + (node.case ? ` Case or lecture: ${node.case}.` : '') + (node.industry ? ` Industry: ${node.industry}.` : '')
+      + (node.topics?.length ? ` Topics the class covers: ${q(node.topics)}.` : '')
+      + (node.prep?.length ? ` Required preparation: ${q(node.prep)}.` : '');
+  }
   const t = node.topics || [];
   if (!t.length) return '';
   return t.length === 1 ? ` The syllabus topic for this class: "${t[0]}".`
-    : ` The syllabus lists these topics for this week (this class covers one or more of them): ${t.map((x) => `"${x}"`).join('; ')}.`;
+    : ` The syllabus lists these topics for this week (this class covers one or more of them): ${q(t)}.`;
 }
 
 // ---------- Syllabi (one per course, course already known from Canvas) ----------
@@ -174,10 +185,10 @@ ${docs}
 Return JSON only:
 {"title": "the course title as the syllabus states it",
  "start_date": "YYYY-MM-DD of the first class if the syllabus states it, else empty",
- "topics": [{"week": "1", "date": "YYYY-MM-DD if the syllabus gives this topic's date, else empty", "title": "topic as the syllabus names it", "page": "p. 2"}],
+ "sessions": [{"session": "1", "date": "YYYY-MM-DD if the syllabus gives this class's date, else empty", "week": "week number if only a week is given, else empty", "title": "session title as written", "case": "case or lecture the class is built on, e.g. HBS Case: Tesla Motors, else empty", "industry": "industry or setting, else empty", "topics": ["topics or questions this class covers"], "prep": ["required preparation: readings, cases, chapters"], "page": "p. 2"}],
  "assessments": [{"name": "", "type": "quiz | exam | assignment | project | presentation | participation", "date": "YYYY-MM-DD if a specific date is given, else empty", "week": "week number if only a week is given, else empty", "weight": "share of the grade as written, e.g. 20%", "page": ""}]}
-One topic entry per class session or week, in order. Use only what the syllabus says. Leave unknown fields empty; never guess a date.`;
-  return ask(`Reading the ${code} syllabus`, { system, user, maxTokens: 6000, usageStep: 'Reading syllabi' });
+One sessions entry per class meeting, in order: read every row of the schedule table or week-by-week list, including rows that continue onto the next page. If the syllabus only lists topics by week, make one entry per week. Use only what the syllabus says. Leave unknown fields empty; never guess a date.`;
+  return ask(`Reading the ${code} syllabus`, { system, user, maxTokens: 12000, usageStep: 'Reading syllabi' });
 }
 
 // ---------- Lesson pipeline ----------

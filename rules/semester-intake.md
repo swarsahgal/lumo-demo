@@ -7,10 +7,14 @@
    re-match a syllabus to a different course. A course may have no syllabus.
 
 ## From each syllabus, extract per course
-- Course code and title.
-- Weekly topics, in order, with the week or date each is taught.
-- Assessments: name, type (quiz, exam, assignment, project, discussion), date, weight.
-- Readings or materials named for each topic.
+- Course code and title, and the date of the first class if stated.
+- The class schedule, one entry per class session, in order. Most syllabi have a session
+  table or a week-by-week list; read every row. For each session: its number, date (or
+  week), title, the case or lecture it is built on, the industry or setting, the topics or
+  questions it covers, and the required preparation (readings, cases, chapters).
+  A session marked TBA still gets an entry if it lists topics.
+- Assessments: name, type (quiz, exam, assignment, project, presentation, participation),
+  date or week, weight.
 Record the page each item came from. If a field is not in the syllabus, leave it empty;
 never fill it with a guess.
 
@@ -24,9 +28,18 @@ never fill it with a guess.
   count; show them under their course code and let the student type the course name.
 
 ## Building the semester
-- Each syllabus topic becomes a lesson node. Assessments become checkpoint or boss nodes.
-- Order nodes by when they are taught and due, never by a priority score.
-- Turn each course into a skill tree: lessons lead into the checkpoint they prepare for.
+The tree follows the class, not just the deadlines. It has three kinds of node:
+- Class prep (lesson): one per class session, dated on the class day, so the student
+  arrives having worked through that session's case and topics. A Canvas event for the
+  same class (same day, same subject) is the same node, not a second one. Canvas items
+  that are not classes (assignments due) stay their own nodes.
+- Review (lesson): retrieval practice on sessions already taught. One before each graded
+  checkpoint, covering the sessions since the previous checkpoint, and one after every 4
+  sessions in a long stretch with no checkpoint. Reviews add no new material.
+- Checkpoint: each graded item (exam, quiz, assignment, project), with its weight. Items in
+  the syllabus but not in Canvas are included and marked as syllabus-only.
+Order nodes by when they are taught and due, never by a priority score. Lessons lead into
+the checkpoint they prepare for.
 
 ## Conflicts
 - When the syllabus and Canvas disagree on a date, prefer Canvas, and show the conflict on
