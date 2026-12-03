@@ -1,10 +1,10 @@
-import { esc, icon, LOGO, setupHeader, toast } from './ui.js?v=202612030714';
-import { parseICS, groupByCourse, daysBetween, fmtDate, classify } from './ics.js?v=202612030714';
-import { extractText, markParts } from './files.js?v=202612030714';
-import * as api from './api.js?v=202612030714';
-import { settings } from './api.js?v=202612030714';
-import { track, demoLink, invite } from './track.js?v=202612030714';
-import { DEMO_CODE, DEMO_TITLE, DEMO_TODAY, DEMO_META, DEMO_SYLLABUS, DEMO_FILES, DEMO_SYLLABI } from './demo-data.js?v=202612030714';
+import { esc, icon, LOGO, setupHeader, toast } from './ui.js?v=202612030742';
+import { parseICS, groupByCourse, daysBetween, fmtDate, classify } from './ics.js?v=202612030742';
+import { extractText, markParts } from './files.js?v=202612030742';
+import * as api from './api.js?v=202612030742';
+import { settings } from './api.js?v=202612030742';
+import { track, demoLink, invite } from './track.js?v=202612030742';
+import { DEMO_CODE, DEMO_TITLE, DEMO_TODAY, DEMO_META, DEMO_SYLLABUS, DEMO_FILES, DEMO_SYLLABI } from './demo-data.js?v=202612030742';
 
 const $app = document.getElementById('app');
 const VERSION = new URL(import.meta.url).searchParams.get('v') || 'dev';
@@ -1198,9 +1198,18 @@ function explainView(L, P) {
     <div class="row" style="justify-content:space-between"><span class="tag">Boss · ${esc(L.boss.name)} · final round: explain it</span><div class="row" aria-label="${earned.size} of ${pts.length} core learnings covered">${pips}</div></div>
     <h1 style="font-size:22px;line-height:1.45">${esc(R.prompt)}</h1>
     <p class="mut" style="font-size:14px">No options this time. Explain it in your own words, typed or spoken. Your answer is checked for ${pts.length} core learnings from this lesson, ${per} XP each.${P.tries ? ' Points you already earned stay earned.' : ''}</p>
+    <section class="c2 pad-s col" style="gap:8px" aria-label="What your answer should cover"><span class="tag blue">Make sure your answer covers</span>
+      <ol class="list">${pts.map((p, i) => `<li style="padding:8px 4px;flex-wrap:nowrap;align-items:flex-start">${earned.has(p.id) ? icon('check', 18, '#3BE08A', 3) : `<span class="d" style="width:18px;text-align:center;color:#7FA6FF">${i + 1}</span>`}<span style="font-size:15px${earned.has(p.id) ? ';color:#9AA8CF' : ''}">${esc(cueFor(L, p))}</span></li>`).join('')}</ol></section>
     <label class="sr" for="explainText">Your answer</label>
     <textarea id="explainText" class="field" style="min-height:150px;font-size:16px;line-height:1.5" placeholder="Explain your thinking…" ${g ? 'readonly' : ''}>${esc(P.text || '')}</textarea>
     ${fb}<div class="row" style="justify-content:flex-end">${actions}</div></section>`;
+}
+// A guiding question for each core learning: it says what to address, not the answer.
+// Lessons built before cues existed fall back to the concept the point belongs to.
+function cueFor(L, p) {
+  if (p.cue) return p.cue;
+  const c = L.concepts.find((x) => x.id === p.concept);
+  return c?.name ? `How does ${c.name.replace(/[.:].*$/, '')} apply here?` : 'Which idea from this lesson applies here, and how?';
 }
 async function submitExplanation() {
   const P = T.play; const L = T.pipe.lesson; const R = L.boss.explain_round;

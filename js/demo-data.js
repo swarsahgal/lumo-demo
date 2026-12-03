@@ -90,6 +90,47 @@ const item = (prompt, opts, why_right, misconception, explain, worked_example, b
 const concept = (name, page, definition, ex, why, practice) => ({ name, page, definition, ex, why, practice });
 const ex = (label, layout, tiles, illustrative = false) => ({ label, layout, tiles, illustrative });
 
+// Explain-it cues: one guiding question per core learning. They point the student at what
+// to address without naming the answer, so the answer still has to come from them.
+const CUES = {
+  'Describe the strategy with the PVA': 'How would you lay out what the Switch strategy actually is, piece by piece?',
+  'Ask why of every choice, including negative choices': "What would you ask about each of Nintendo's choices, including what it chose not to do?",
+  'Move from pattern to rule before judging': 'What ties the choices together, and what should come before you judge them?',
+  'External consistency: fit with buyers and the environment': 'Did each console fit the buyers and the world around it?',
+  'Internal consistency: choices reinforce each other': "Did each console's own choices work with each other?",
+  'A new line needs high overlap and low conflict': 'What would you check before adding a new business line next to the old one?',
+  'Assess the industry with the Five Forces': 'How would you judge whether this is a good industry to be in?',
+  'High fixed costs intensify rivalry': 'What do rising game budgets do to how publishers compete?',
+  'Escape by specializing, not commoditizing': 'How can a publisher avoid competing on price alone?',
+  "Complementary choices increase each other's value": "How do the Wii's choices affect each other's value?",
+  'Complexity makes copying hard': 'Why would copying just one piece of the strategy fail?',
+  'Preemption and execution also block imitation': 'What else keeps rivals out, and where does that protection stop?',
+  'Columbus: understand the drivers, then reverse-engineer': 'Where should a strategist start before trying to change an outcome?',
+  'Three problems: create value, protect it horizontally and vertically': 'Besides making something valuable, what else does a firm have to solve?',
+  'Frameworks carry across settings': 'Do these tools only work for games?',
+  'Value created is WTP − WTS': 'How would you measure the value a game store helps create?',
+  'Price and cost divide the value': "What does the store's cut do to that value?",
+  'Value grows only by raising WTP or lowering WTS': "When would Epic's move actually create new value?",
+  'WTP comes from added value over the next best option': 'What is the player comparing the bag against?',
+  'More critical needs mean higher WTP': 'Which player need does the bag serve, and how important is it?',
+  'Improve fit on the dimensions that matter': 'Where would you improve the product to raise what players will pay?',
+  'A complement makes your product more valuable': "How does Call of Duty relate to the PlayStation's value?",
+  'Power comes from being enabling, generic and concentrated': 'What gives that game its power over the console maker?',
+  'Fix missing complements: subsidize, share or own them': 'What can a platform do so it never depends on one key game?',
+  'Capture is limited by added value': 'What lets Apple take that large a cut?',
+  'Shift the drivers of bargaining power': 'Which levers could Epic pull to change the balance of power?',
+  'Specific investments invite hold-up': "What risk comes from building around Apple's tools?",
+  'Pathway 1 avoids rivalry': 'How can a firm deal with rivals without fighting them head on?',
+  'Both can sit on the efficiency frontier': 'What does an advantage mean, and can two firms have one at once?',
+  'Advantage comes from the five drivers': 'Where does that kind of advantage come from?',
+  'Fixed costs spread over volume': 'How does selling huge numbers of copies change what a big game costs?',
+  'Rising MES means fewer firms fit': 'What happens to the number of publishers as budgets rise?',
+  'Experience is cumulative and harder to copy than scale': "What can money buy quickly, and what can't it?",
+  'Preemption: commit early with specialized investment': 'How could moving first or committing early help?',
+  'X-efficiency: run the same activities better': 'How could you win doing the same things your rivals do?',
+  'Scope: share assets across different products': 'How could assets you already have serve more than one product?',
+};
+
 function build(n, s) {
   const level = s.angle.level;
   const concepts = s.concepts.map((c, i) => ({
@@ -98,7 +139,7 @@ function build(n, s) {
     teach: { title: c.name, definition: c.definition, example_label: c.ex.label, layout: c.ex.layout, example: c.ex.tiles, illustrative: c.ex.illustrative, why_it_matters: c.why },
     practice: [c.practice],
   }));
-  const points = s.explain.points.map(([learning, look_for, keys, say], i) => ({ id: `k${i + 1}`, concept: `c${i + 1}`, learning, look_for, keys, say }));
+  const points = s.explain.points.map(([learning, look_for, keys, say], i) => ({ id: `k${i + 1}`, concept: `c${i + 1}`, learning, look_for, keys, say, cue: CUES[learning] || '' }));
   const lesson = {
     title: s.title, lens_tag: `${level} · the business`,
     illustrative_note: s.concepts.some((c) => c.ex.illustrative) ? `Some examples use illustrative numbers, marked on the card.` : '',

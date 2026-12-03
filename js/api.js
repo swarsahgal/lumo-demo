@@ -1,6 +1,6 @@
 // Claude API client and the Lumo lesson pipeline.
 // Calls go straight from the browser with the student's own key (demo only).
-import * as mock from './mock.js?v=202612030714';
+import * as mock from './mock.js?v=202612030742';
 
 const API = 'https://api.anthropic.com/v1/messages';
 const ruleCache = {};
@@ -332,8 +332,8 @@ const LESSON_SCHEMA = `{
      "reframe": {"title": "Try it from another angle", "explain": "", "bars": [{"label": "", "segments": [{"label": "", "value": 0, "kind": "cost|value|neutral"}]}]},
      "worked_example": "a similar item solved step by step"}]}],
  "boss": {"name": "", "setup": "", "rounds": [{"prompt": "", "options": ["", "", "", ""], "answer": 0, "explain": ""}],
-   "explain_round": {"prompt": "the final boss round: one open question, set in the same scenario, that the student answers in their own words (written or spoken) and that needs all 3 core learnings to answer well",
-     "points": [{"id": "k1", "concept": "c1", "learning": "one core learning, in the course's terms", "look_for": "what an answer must say to count as covering it (the idea, not exact words)"}],
+   "explain_round": {"prompt": "the final boss round: one open question, set in the same scenario, that the student answers in their own words (written or spoken) and that needs all 3 core learnings to answer well. The question must ask for each of the 3 parts in plain words, in the order of the points (e.g. 'Walk your classmate through what the plan is, why they made its key choices, and whether it holds up'), never a bare yes/no or 'is it good?' that only invites a verdict",
+     "points": [{"id": "k1", "concept": "c1", "learning": "one core learning, in the course's terms", "look_for": "what an answer must say to count as covering it (the idea, not exact words)", "cue": "a guiding question shown to the student, max 15 words, set in the scenario: it points at what to address for this learning without stating the learning, its framework's name or the answer"}],
      "model_answer": "a strong 3-4 sentence answer covering all 3 points"}},
  "reward": {"card_name": "", "you_can_now": ["", "", ""]}
 }`;
